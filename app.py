@@ -8,7 +8,9 @@ os.makedirs(DATA, exist_ok=True)
 CFG = os.path.join(DATA, "config.json")
 NAVY, CARD, BLUE = "#0b1f45", "#14305f", "#2ea3f2"
 # ID застосунку з https://discord.com/developers/applications
-DISCORD_APP_ID = "1556417888879906857"
+DISCORD_APP_ID = ""
+# Адреса сервера трекера (закінчується на /exec)
+SERVER_URL = "https://script.google.com/macros/s/AKfycby8F9ROr3iQ1ZrwIxAt0fCqBu7wOi930bbKTELQ3K_E65bnlxLYy9PbpKd0xtj2aWOc/exec"
 live = {"time": 0, "data": None}
 # Швидше за цю швидкість (км/год) під час рейсу = «Гонка»
 RACE_LIMIT = {"ETS2": 100, "ATS": 130}
@@ -72,7 +74,7 @@ def post(url, data):
 
 
 def api(action, **data):
-    res = post(cfg["server"], dict(data, action=action, token=cfg.get("token")))
+    res = post(SERVER_URL, dict(data, action=action, token=cfg.get("token")))
     if not res.get("ok"):
         raise RuntimeError(res.get("error", "Помилка сервера"))
     return res
@@ -145,6 +147,19 @@ def field(parent, title, value="", show=""):
     e = tk.Entry(parent, width=60, show=show)
     e.insert(0, value)
     e.pack()
+    menu = tk.Menu(e, tearoff=0)
+    for name, event in (("Вставити", "<<Paste>>"), ("Копіювати", "<<Copy>>"), ("Вирізати", "<<Cut>>")):
+        menu.add_command(label=name, command=lambda ev=event: e.event_generate(ev))
+    e.bind("<Button-3>", lambda ev: menu.tk_popup(ev.x_root, ev.y_root))
+
+    def keys(ev):
+        # Ctrl+V/C/X/A за кодом клавіші, щоб працювало з українською розкладкою
+        action = {86: "<<Paste>>", 67: "<<Copy>>", 88: "<<Cut>>", 65: "<<SelectAll>>"}.get(ev.keycode)
+        if action and ev.keysym.lower() not in ("v", "c", "x", "a"):
+            e.event_generate(action)
+            return "break"
+
+    e.bind("<Control-KeyPress>", keys)
     return e
 
 
@@ -161,29 +176,43 @@ def table(parent, cols):
     return t
 
 
-def login_screen():
+def auth_screen(register=False):
     box = tk.Frame(root, bg=NAVY)
     box.pack(expand=True)
     tk.Label(box, image=logo, bg=NAVY).pack()
-    label(box, "HORT TRANS TRACKER", 20, BLUE)
-    server = field(box, "Адреса сервера (/exec)", cfg.get("server", ""))
-    login = field(box, "Логін", cfg.get("login", ""))
-    password = field(box, "Пароль", show="•")
+    label(box, "РЕЄСТРАЦІЯ" if register else "ВХІД", 20, BLUE)
+    login = field(box, "Логін (латиницею)", cfg.get("login", ""))
+    nick = field(box, "Нік у TruckersMP") if register else None
+    password = field(box, "Пароль (щонайменше 6 символів)" if register else "Пароль", show="•")
+
+    def switch(to_register):
+        box.destroy()
+        auth_screen(to_register)
 
     def done(res, err):
         if err:
-            return messagebox.showerror("Вхід", explain(err))
+            return messagebox.showerror("Помилка", explain(err))
+        if register:
+            messagebox.showinfo("Реєстрація", res["message"])
+            return switch(False)
         cfg.update(token=res["token"], nick=res["nick"])
         save()
         box.destroy()
         main_screen()
 
     def go():
-        cfg.update(server=server.get().strip(), login=login.get().strip())
+        if not SERVER_URL:
+            return messagebox.showerror("Помилка", "У цій збірці не вказана адреса сервера.")
+        cfg["login"] = login.get().strip()
+        save()
         data = dict(login=cfg["login"], password=password.get())
-        run(lambda: api("login", **data), done)
+        if register:
+            data["nick"] = nick.get().strip()
+        run(lambda: api("register" if register else "login", **data), done)
 
-    button(box, "Увійти", go)
+    button(box, "Зареєструватися" if register else "Увійти", go)
+    button(box, "Уже є акаунт? Увійти" if register else "Немає акаунта? Реєстрація",
+           lambda: switch(not register))
 
 
 def main_screen():
@@ -294,6 +323,40 @@ def main_screen():
 
     if DISCORD_APP_ID:
         threading.Thread(target=presence, daemon=True).start()
+    def admin_tab(res, err):
+        if err:  # не адміністратор або немає зв’язку
+            return
+        page = tk.Frame(book, bg=NAVY)
+        book.add(page, text="Адмін")
+        users = table(page, ("Логін", "Нік", "Посада"))
+
+        def fill(res, err):
+            if err:
+                return messagebox.showerror("Адмін", explain(err))
+            users.delete(*users.get_children())
+            for u in res["users"]:
+                users.insert("", "end", values=u)
+
+        def reload():
+            run(lambda: api("admin_list"), fill)
+
+        def change(op):
+            picked = users.selection()
+            if not picked:
+                return messagebox.showinfo("Адмін", "Спочатку виберіть водія в списку")
+            login = str(users.item(picked[0])["values"][0])
+            if op == "delete" and not messagebox.askyesno("Видалення", f"Видалити {login}?"):
+                return
+            run(lambda: api("admin_set", login=login, op=op),
+                lambda r, e: messagebox.showerror("Адмін", explain(e)) if e else reload())
+
+        button(page, "Підтвердити як водія", lambda: change("driver"))
+        button(page, "Зробити адміном", lambda: change("admin"))
+        button(page, "Видалити", lambda: change("delete"))
+        button(page, "Оновити список", reload)
+        fill(res, None)
+
+    run(lambda: api("admin_list"), admin_tab)
     show_history()
     poll()
     send_queue()
@@ -307,6 +370,6 @@ def pump():
     root.after(200, pump)
 
 
-main_screen() if cfg.get("token") else login_screen()
+main_screen() if cfg.get("token") else auth_screen(not cfg.get("login"))
 pump()
 root.mainloop()
