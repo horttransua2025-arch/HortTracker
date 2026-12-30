@@ -1,0 +1,32 @@
+name: Build tracker
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-tracker
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: SCS SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://download.eurotrucksimulator2.com/scs_sdk_1_14.zip -OutFile sdk.zip
+          Expand-Archive sdk.zip sdk
+          $inc = (Get-ChildItem sdk -Recurse -Filter scssdk_telemetry.h | Select-Object -First 1).DirectoryName
+          cl /nologo /LD /EHsc /O2 /MT /utf-8 /I "$inc" plugin.cpp /Fe:hort_telemetry.dll
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyinstaller==6.11.1
+      - run: pyinstaller --onefile --noconsole --name HortTracker --add-data "hort_telemetry.dll;." --add-data "logo.png;." app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HortTracker
+          path: dist/HortTracker.exe
