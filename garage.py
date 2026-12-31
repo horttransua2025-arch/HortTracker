@@ -124,6 +124,17 @@ def enable_text_saves(game):
     write(path, new)
 
 
+def auto_text_saves():
+    """Сам вмикає текстові збереження, коли гра закрита (запущена гра перезаписала б config.cfg)."""
+    for game, (title, _) in GAMES.items():
+        try:
+            text = read(os.path.join(documents(), title, "config.cfg"))
+            if 'uset g_save_format "2"' not in text and not running(game):
+                enable_text_saves(game)
+        except OSError:
+            pass  # гра не встановлена або ще не запускалась
+
+
 # ---------- розбір збереження ----------
 class Save:
     def __init__(self, text):
@@ -451,6 +462,12 @@ def build(page, api, run, button, explain, navy, card, blue):
     note = text("", blue)
 
     picked_game = None
+
+    def watch():
+        auto_text_saves()
+        page.after(30000, watch)  # якщо гра була відкрита, спрацює після її закриття
+
+    watch()
 
     def game_changed(_=None):
         nonlocal picked_game
