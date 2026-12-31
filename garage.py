@@ -52,15 +52,18 @@ def cloud_folders(game):
 
 def profiles(game):
     base = os.path.join(documents(), GAMES[game][0])
-    found = []
+    found = []  # (час останнього збереження, назва, папка)
     folders = [(os.path.join(base, f), "") for f in ("profiles", "steam_profiles")]
     folders += [(f, "  (Steam Cloud)") for f in cloud_folders(game)]
     for folder, mark in folders:
         for path in glob.glob(os.path.join(glob.escape(folder), "*")):
             # порожні профілі (без жодного збереження) не показуємо
-            if glob.glob(os.path.join(glob.escape(path), "save", "*", "game.sii")):
-                found.append((unhex(os.path.basename(path)) + mark, path))
-    return sorted(found)
+            games = glob.glob(os.path.join(glob.escape(path), "save", "*", "game.sii"))
+            if games:
+                newest = max(os.path.getmtime(g) for g in games)
+                found.append((newest, unhex(os.path.basename(path)) + mark, path))
+    # перший у списку - профіль, у якому грали останнім
+    return [(label, path) for _, label, path in sorted(found, reverse=True)]
 
 
 def save_title(folder):
@@ -84,10 +87,20 @@ def save_title(folder):
     return f"Без назви ({slot})"
 
 
+def is_text(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read(8) == b"SiiNunit"
+    except OSError:
+        return False
+
+
 def saves(profile):
     found = []
     for path in glob.glob(os.path.join(glob.escape(profile), "save", "*", "game.sii")):
         title = save_title(os.path.dirname(path))
+        if not is_text(path):
+            title += "  [зашифроване]"
         when = os.path.getmtime(path)
         found.append((when, f"{title}  ({time.strftime('%d.%m %H:%M', time.localtime(when))})", path))
     return [(label, path) for _, label, path in sorted(found, reverse=True)]
@@ -362,6 +375,7 @@ def build(page, api, run, button, explain, navy, card, blue):
             fill(truck, save.owned("trucks"))
             fill(trailer, save.owned("trailers"), [("Без причепа", None)])
             opened["ok"] = True
+            note.config(text=f"Вантажівок: {len(truck.items)}, причепів: {len(trailer.items) - 1}\n{picked(slot)}")
         except (OSError, RuntimeError, ValueError) as e:
             note.config(text=str(e))
 
