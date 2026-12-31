@@ -9,7 +9,26 @@ SRC = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(os.environ.get("APPDATA", SRC), "HortTracker")
 os.makedirs(DATA, exist_ok=True)
 CFG = os.path.join(DATA, "config.json")
-NAVY, CARD, BLUE = "#0b1f45", "#14305f", "#2ea3f2"
+NAVY, CARD, BLUE = "#07142e", "#0f2350", "#2ea3f2"
+HEAD, BODY = "Russo One", "Exo 2"  # шрифти сайту
+FONTS = {"RussoOne.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/russoone/RussoOne-Regular.ttf",
+         "Exo2.ttf": "https://raw.githubusercontent.com/NDISCOVER/Exo-2.0/master/fonts/ttf/Exo2-Regular.ttf"}
+
+
+def load_fonts():
+    """Один раз завантажує шрифти сайту й підключає їх лише для цієї програми."""
+    for name, url in FONTS.items():
+        path = os.path.join(DATA, name)
+        try:
+            if not os.path.exists(path):
+                with urllib.request.urlopen(url, timeout=10) as r:
+                    data = r.read()
+                with open(path, "wb") as f:
+                    f.write(data)
+            import ctypes
+            ctypes.windll.gdi32.AddFontResourceExW(path, 0x10, 0)
+        except (OSError, AttributeError):
+            pass  # без інтернету буде стандартний шрифт
 # ID застосунку з https://discord.com/developers/applications
 DISCORD_APP_ID = "1556417888879906857"
 # Адреса сервера трекера (закінчується на /exec)
@@ -86,7 +105,7 @@ def api(action, **data):
     return res
 
 
-SITE_URL = "https://horttransua2025-arch.github.io/horttranslogisticscompany/"
+SITE_URL = "https://htua-company.github.io/htua.vtc/"
 SHEET_URL = ("https://docs.google.com/spreadsheets/d/e/2PACX-1vS5NyXXu9G7GcKPyl4eABBhoNTzJlG40Wukz-k5QTq6U4YLNrkc3f196JS3"
              "Mw2lHuOlxgKi8IwU1ST6/pub?gid=")
 discord = {"status": "Discord: не вказано Application ID"}
@@ -134,7 +153,8 @@ def find_update():
     rel = json.loads(download(f"https://api.github.com/repos/{REPO}/releases/latest"))
     if int(rel["tag_name"].lstrip("v")) <= VERSION:
         return None
-    return next((a for a in rel["assets"] if a["name"] == "HortTracker.exe"), None)
+    asset = next((a for a in rel["assets"] if a["name"] == "HortTracker.exe"), None)
+    return asset and dict(asset, version=rel["tag_name"].lstrip("v"))
 
 
 def apply_update(asset):
@@ -209,14 +229,18 @@ def install_plugin():
     return "\n".join(done) or "Ігри не знайдено"
 
 
+load_fonts()
 root = tk.Tk()
 root.title("Hort Trans Tracker")
+tray = []
 root.geometry("860x600")
 root.configure(bg=NAVY)
 style = ttk.Style()
 style.theme_use("clam")
+style.configure(".", background=NAVY, bordercolor=NAVY, lightcolor=NAVY, darkcolor=NAVY, font=(BODY, 10))
+style.configure("Treeview.Heading", font=(HEAD, 9), relief="flat")
 style.configure("TNotebook", background=NAVY, borderwidth=0)
-style.configure("TNotebook.Tab", background=CARD, foreground="white", padding=(18, 9), font=("Segoe UI", 10, "bold"))
+style.configure("TNotebook.Tab", background=CARD, foreground="white", padding=(18, 9), font=(HEAD, 10))
 style.map("TNotebook.Tab", background=[("selected", BLUE)])
 style.map("Treeview", background=[("selected", BLUE)])
 root.geometry("900x720")
@@ -238,16 +262,17 @@ def run(job, done=None):
 
 
 def label(parent, text="", size=11, color="white"):
-    w = tk.Label(parent, text=text, bg=parent["bg"], fg=color, font=("Segoe UI", size), justify="left")
+    w = tk.Label(parent, text=text, bg=parent["bg"], fg=color, font=(HEAD if size >= 13 else BODY, size), justify="left")
     w.pack(padx=12, pady=4)
     return w
 
 
 def field(parent, title, value="", show=""):
     label(parent, title)
-    e = tk.Entry(parent, width=60, show=show)
+    e = tk.Entry(parent, width=52, show=show, bg=CARD, fg="white", insertbackground="white", relief="flat",
+                 font=(BODY, 11), highlightthickness=1, highlightbackground="#1f6fb0", highlightcolor=BLUE)
     e.insert(0, value)
-    e.pack()
+    e.pack(ipady=6)
     menu = tk.Menu(e, tearoff=0)
     for name, event in (("Вставити", "<<Paste>>"), ("Копіювати", "<<Copy>>"), ("Вирізати", "<<Cut>>")):
         menu.add_command(label=name, command=lambda ev=event: e.event_generate(ev))
@@ -266,16 +291,30 @@ def field(parent, title, value="", show=""):
 
 def button(parent, text, command, primary=True, side=None):
     """Кнопка як на сайті: заокруглена, заповнена або з рамкою."""
-    font = tkfont.Font(family="Segoe UI", size=10, weight="bold")
+    font = tkfont.Font(family=HEAD, size=10)
     w, h, r = font.measure(text.upper()) + 44, 38, 6
     c = tk.Canvas(parent, width=w, height=h, bg=parent["bg"], highlightthickness=0, cursor="hand2")
     pts = [r, 1, r, 1, w-r, 1, w-r, 1, w-1, 1, w-1, r, w-1, r, w-1, h-r, w-1, h-r, w-1, h-1, w-r, h-1,
            w-r, h-1, r, h-1, r, h-1, 1, h-1, 1, h-r, 1, h-r, 1, r, 1, r, 1, 1]
-    base = BLUE if primary else parent["bg"]
-    shape = c.create_polygon(pts, smooth=True, fill=base, outline=BLUE, width=2)
-    c.create_text(w // 2, h // 2, text=text.upper(), fill="white", font=font)
-    c.bind("<Enter>", lambda _: c.itemconfig(shape, fill="#1565c0"))
-    c.bind("<Leave>", lambda _: c.itemconfig(shape, fill=base))
+    def paint(hover=False):
+        c.delete("all")
+        if primary:  # градієнт, як у .btn__primary
+            stops = [(0, 82, 212), (0, 114, 255), (46, 163, 242)]
+            if hover:
+                stops.reverse()
+            for x in range(w):
+                pos = x / (w - 1) * 2
+                i = min(int(pos), 1)
+                rgb = [int(p + (q - p) * (pos - i)) for p, q in zip(stops[i], stops[i + 1])]
+                cut = max(r - x, x - (w - 1 - r), 0) // 2
+                c.create_line(x, cut, x, h - cut, fill="#%02x%02x%02x" % tuple(rgb))
+        else:
+            c.create_polygon(pts, smooth=True, fill="#12386b" if hover else "#0a1c3c", outline="#1f6fb0")
+        c.create_text(w // 2, h // 2, text=text.upper(), fill="white" if primary else BLUE, font=font)
+
+    paint()
+    c.bind("<Enter>", lambda _: paint(True))
+    c.bind("<Leave>", lambda _: paint())
     c.bind("<Button-1>", lambda _: command())
     c.pack(pady=8, padx=6, side=side or "top")
 
@@ -286,9 +325,9 @@ def read_sheet(gid):
 
 
 def text_page(page, gid, render):
-    box = tk.Text(page, bg=CARD, fg="white", wrap="word", relief="flat", padx=18, pady=12, font=("Segoe UI", 11))
+    box = tk.Text(page, bg=CARD, fg="white", wrap="word", relief="flat", padx=18, pady=12, font=(BODY, 11))
     box.pack(fill="both", expand=True, padx=12, pady=8)
-    box.tag_config("title", font=("Segoe UI", 14, "bold"), foreground=BLUE)
+    box.tag_config("title", font=(HEAD, 14), foreground=BLUE)
 
     def fill(rows, err):
         box.config(state="normal")
@@ -354,6 +393,21 @@ def auth_screen(register=False):
            lambda: switch(not register))
 
 
+def stripes():
+    """Діагональні смуги внизу вікна, як на сайті."""
+    c = tk.Canvas(root, height=34, bg=NAVY, highlightthickness=0)
+    c.pack(side="bottom", fill="x")
+
+    def draw(event):
+        c.delete("all")
+        w = event.width
+        for x, width, color in ((0, 90, "#1565c0"), (105, 14, "white"), (w - 230, 60, BLUE), (w - 150, 150, "#1565c0")):
+            c.create_polygon(x, 34, x + 34, 0, x + 34 + width, 0, x + width, 34, fill=color, outline="")
+
+    c.bind("<Configure>", draw)
+    return c
+
+
 def main_screen():
     try:
         banner = tk.PhotoImage(file=os.path.join(SRC, "header.png"))
@@ -362,6 +416,7 @@ def main_screen():
         head.pack(fill="x")
     except tk.TclError:
         pass
+    stripes()
     book = ttk.Notebook(root)
     book.pack(fill="both", expand=True)
     pages = {}
@@ -382,7 +437,7 @@ def main_screen():
     def nav_link(name):
         item = tk.Frame(nav, bg=NAVY)
         item.pack(side="left", padx=9)
-        text = tk.Label(item, text=name, bg=NAVY, fg="#94a3b8", font=("Segoe UI", 10, "bold"), cursor="hand2")
+        text = tk.Label(item, text=name, bg=NAVY, fg="#94a3b8", font=(HEAD, 10), cursor="hand2")
         text.pack()
         line = tk.Frame(item, bg=NAVY, height=2)
         line.pack(fill="x")
@@ -432,6 +487,11 @@ def main_screen():
         if err:
             return my_rank.config(text=explain(err))
         drivers.delete(*drivers.get_children())
+        if res.get("webhook"):  # спільний вебхук, який задав адмін
+            cfg["webhook"] = res["webhook"]
+            save()
+            hook.delete(0, "end")
+            hook.insert(0, res["webhook"])
         me = [cfg["nick"], "", 0, 0, 0, 0, 0]
         place = "—"
         for i, d in enumerate(res["drivers"], 1):
@@ -489,27 +549,11 @@ def main_screen():
                             pystray.Menu(pystray.MenuItem("Відкрити", ui(root.deiconify), default=True),
                                          pystray.MenuItem("Вийти", ui(quit_app))))
         icon.run_detached()
+        tray.append(icon)
         root.protocol("WM_DELETE_WINDOW", root.withdraw)  # хрестик ховає в трей
     except ImportError:
         pass
 
-    def got_update(asset, err):
-        if err or not asset:
-            return
-        root.deiconify()
-        if not messagebox.askyesno("Оновлення", "Є нова версія трекера. Оновити зараз?"):
-            return
-
-        def installed(r, e):
-            if e:
-                return messagebox.showerror("Оновлення", explain(e))
-            if icon:
-                icon.stop()
-            root.destroy()
-
-        run(lambda: apply_update(asset), installed)
-
-    run(find_update, got_update)
     label(pages["Налаштування"], f"Версія {VERSION}", 9)
 
     hook = field(pages["Налаштування"], "Discord вебхук", cfg.get("webhook", ""), show="•")
@@ -520,7 +564,11 @@ def main_screen():
             return messagebox.showerror("Вебхук", "Це не схоже на вебхук Discord")
         cfg["webhook"] = url
         save()
-        messagebox.showinfo("Вебхук", "Збережено")
+
+        def shared(res, err):
+            messagebox.showinfo("Вебхук", "Збережено лише на цьому ПК" if err else "Збережено для всіх водіїв")
+
+        run(lambda: api("set_webhook", url=url), shared)
 
     button(pages["Налаштування"], "Зберегти вебхук", save_hook)
     button(pages["Налаштування"], "Встановити плагін", lambda: messagebox.showinfo("Плагін", install_plugin()))
@@ -641,6 +689,25 @@ def main_screen():
     send_queue()
 
 
+def got_update(asset, err):
+    if err or not asset:
+        return
+    root.deiconify()
+    new = asset["version"]
+    if not messagebox.askyesno("Доступне оновлення",
+                               f"Вийшла нова версія {new}.\nУ вас версія {VERSION}.\n\nВстановити зараз?"):
+        return
+
+    def installed(r, e):
+        if e:
+            return messagebox.showerror("Оновлення", explain(e))
+        for icon in tray:
+            icon.stop()
+        root.destroy()
+
+    run(lambda: apply_update(asset), installed)
+
+
 def pump():
     while not results.empty():
         done, res, err = results.get()
@@ -651,6 +718,8 @@ def pump():
 
 if DISCORD_APP_ID:
     threading.Thread(target=presence, daemon=True).start()
+root.title(f"Hort Trans Tracker · версія {VERSION}")
+run(find_update, got_update)
 main_screen() if cfg.get("token") else auth_screen(not cfg.get("login"))
 pump()
 root.mainloop()
