@@ -16,6 +16,13 @@ jobs:
           $inc = (Get-ChildItem sdk -Recurse -Filter scssdk_telemetry.h | Select-Object -First 1).DirectoryName
           cl /nologo /LD /EHsc /O2 /MT /utf-8 /I "$inc" plugin.cpp /Fe:hort_telemetry.dll
           if ($LASTEXITCODE) { exit 1 }
+      - name: SII Decrypt
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch bin https://github.com/TheLazyTomcat/SII_Decrypt sii
+          $exe = Get-ChildItem sii\Program_Console -Recurse -Filter *.exe | Sort-Object { $_.FullName -notmatch 'Release.*x86' } | Select-Object -First 1
+          if (-not $exe) { Write-Error "SII_Decrypt не знайдено"; exit 1 }
+          Copy-Item $exe.FullName SII_Decrypt.exe
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -24,7 +31,7 @@ jobs:
         run: |
           Set-Content version.py "VERSION = ${{ github.run_number }}`nREPO = '${{ github.repository }}'"
       - run: python -c "from PIL import Image; Image.open('logo.png').save('icon.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])"
-      - run: pyinstaller --onefile --icon icon.ico --noconsole --name HortTracker --add-data "hort_telemetry.dll;." --add-data "logo.png;." --add-data "header.png;." app.py
+      - run: pyinstaller --onefile --icon icon.ico --noconsole --name HortTracker --add-data "hort_telemetry.dll;." --add-data "SII_Decrypt.exe;." --add-data "logo.png;." --add-data "header.png;." app.py
       - name: Setup
         shell: pwsh
         run: |
