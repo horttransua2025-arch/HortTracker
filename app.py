@@ -1,5 +1,8 @@
 import json, os, queue, re, shutil, socket, struct, sys, threading, time, urllib.error, urllib.request
+import csv, io, subprocess, webbrowser
+from datetime import date, datetime
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk, messagebox
 
 SRC = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -36,6 +39,7 @@ def presence():
         try:
             with open(r"\\?\pipe\discord-ipc-0", "r+b", buffering=0) as pipe:
                 send(pipe, 0, {"v": 1, "client_id": DISCORD_APP_ID})
+                discord["status"] = "Discord: статус показується ✅"
                 while True:
                     d = live["data"] if time.time() - live["time"] < 10 else None
                     details, state = "Трекер запущено", "Очікує гру"
@@ -45,11 +49,13 @@ def presence():
                         state = f"{d['game']} · {cargo} · {'пауза' if d['paused'] else 'в дорозі'}"
                     activity = {"details": details[:128], "state": state[:128],
                                 "timestamps": {"start": started},
+                                "buttons": [{"label": "Наш сайт", "url": SITE_URL}],
                                 "assets": {"large_image": "logo", "large_text": "Hort Trans Logistics"}}
                     send(pipe, 1, {"cmd": "SET_ACTIVITY", "nonce": str(time.time()),
                                    "args": {"pid": os.getpid(), "activity": activity}})
-                    time.sleep(15)
+                    time.sleep(5)
         except (OSError, struct.error):
+            discord["status"] = "Discord: не підключено (відкрийте Discord)"
             time.sleep(20)
 
 try:
@@ -78,6 +84,97 @@ def api(action, **data):
     if not res.get("ok"):
         raise RuntimeError(res.get("error", "Помилка сервера"))
     return res
+
+
+SITE_URL = "https://htua-company.github.io/htua.vtc/"
+SHEET_URL = ("https://docs.google.com/spreadsheets/d/e/2PACX-1vS5NyXXu9G7GcKPyl4eABBhoNTzJlG40Wukz-k5QTq6U4YLNrkc3f196JS3"
+             "Mw2lHuOlxgKi8IwU1ST6/pub?gid=")
+discord = {"status": "Discord: не вказано Application ID"}
+# version.py створює збірка на GitHub
+try:
+    from version import VERSION, REPO
+except ImportError:
+    VERSION, REPO = 0, ""
+EVENTS_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQ8RacAef2RAJYsJHBGj8m001g-m4p3kA_WnxBhYh7nKDu02ZXD7U_bSfvYEsX5hpn9g1nxe7tV8B9W/pub?output=csv"
+# (стовпець у списку водіїв, поріг, назва)
+ACHIEVEMENTS = [(2, 1, "Перший рейс"), (2, 25, "25 доставок"), (2, 100, "100 доставок"),
+                (3, 1000, "1 000 км"), (3, 10000, "10 000 км"), (3, 50000, "Легенда доріг: 50 000 км"),
+                (4, 50, "50 реальних рейсів"), (6, 10, "10 рейсів WoT")]
+
+
+def rank(km):
+    for limit, name in ((50000, "Легенда"), (20000, "Майстер"), (5000, "Дальнобійник"), (1000, "Водій")):
+        if km >= limit:
+            return name
+    return "Новачок"
+
+
+def download(url, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": "HortTracker/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def load_events():
+    events = []
+    for row in csv.reader(io.StringIO(download(EVENTS_URL).decode("utf-8-sig"))):
+        row += [""] * (23 - len(row))
+        try:
+            day = datetime.strptime(row[2].strip(), "%d.%m.%Y").date()
+        except ValueError:
+            continue
+        if day >= date.today() and row[4].strip():
+            events.append((day, [row[i].strip() for i in (2, 4, 7, 8, 9, 12)], row[21].strip()))
+    return sorted(events)
+
+
+def find_update():
+    if not (REPO and getattr(sys, "frozen", False)):
+        return None
+    rel = json.loads(download(f"https://api.github.com/repos/{REPO}/releases/latest"))
+    if int(rel["tag_name"].lstrip("v")) <= VERSION:
+        return None
+    return next((a for a in rel["assets"] if a["name"] == "HortTracker.exe"), None)
+
+
+def apply_update(asset):
+    data = download(asset["browser_download_url"], 300)
+    if len(data) != asset["size"]:
+        raise RuntimeError("Файл завантажився не повністю, спробуйте ще раз.")
+    new = os.path.join(DATA, "HortTracker.new.exe")
+    with open(new, "wb") as f:
+        f.write(data)
+    bat = os.path.join(DATA, "update.bat")
+    with open(bat, "w") as f:
+        f.write('@echo off\n:again\nping -n 3 127.0.0.1 >nul\nmove /y "%HT_NEW%" "%HT_EXE%" >nul || goto again\nstart "" "%HT_EXE%"\n')
+    env = dict(os.environ, HT_NEW=new, HT_EXE=sys.executable, PYINSTALLER_RESET_ENVIRONMENT="1")
+    subprocess.Popen(["cmd", "/c", bat], env=env, creationflags=0x08000000)
+
+
+def embed(d, nick, start=False):
+    """Картка рейсу для вебхука Discord."""
+    if start:
+        title, color = "📦 Взято новий вантаж", 0x2EA3F2
+    elif d["status"] == "Доставлено":
+        title, color = "✅ Вантаж доставлено", 0x2ECC71
+    else:
+        title, color = "❌ Рейс скасовано", 0xE74C3C
+
+    def field(name, value, inline=True):
+        return {"name": name, "value": str(value or "—")[:256], "inline": inline}
+
+    fields = [field("👤 Водій", nick), field("🎮 Гра", d["game"]), field("🚚 Вантажівка", d.get("truck", "").strip()),
+              field("🛫 Звідки", d["source"]), field("🏁 Куди", d["destination"]), field("📦 Вантаж", d["cargo"])]
+    if not start:
+        money = "$" if d["game"] == "ATS" else "€"
+        icon = {"WoT": "🌍", "Гонка": "🏎️"}.get(d["mode"], "🛣️")
+        fields += [field("📏 Відстань", f"{d['km']} км"), field("💰 Дохід", f"{d['revenue']} {money}"),
+                   field("🔧 Пошкодження", f"{d['damage']:.0f}%"), field(f"{icon} Режим", d["mode"], False)]
+    return {"allowed_mentions": {"parse": []}, "embeds": [{
+        "title": title, "color": color, "url": SITE_URL + "tracker", "fields": fields,
+        "thumbnail": {"url": SITE_URL + "images/logo.png"},
+        "footer": {"text": "Hort Trans Logistics Company"},
+        "timestamp": datetime.utcnow().isoformat() + "Z"}]}
 
 
 def explain(err):
@@ -118,7 +215,11 @@ root.geometry("860x600")
 root.configure(bg=NAVY)
 style = ttk.Style()
 style.theme_use("clam")
-style.configure("TNotebook", background=NAVY)
+style.configure("TNotebook", background=NAVY, borderwidth=0)
+style.configure("TNotebook.Tab", background=CARD, foreground="white", padding=(18, 9), font=("Segoe UI", 10, "bold"))
+style.map("TNotebook.Tab", background=[("selected", BLUE)])
+style.map("Treeview", background=[("selected", BLUE)])
+root.geometry("900x720")
 style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground="white", rowheight=26)
 style.configure("Treeview.Heading", background=BLUE, foreground="white")
 results = queue.Queue()
@@ -163,8 +264,46 @@ def field(parent, title, value="", show=""):
     return e
 
 
-def button(parent, text, command):
-    tk.Button(parent, text=text, command=command, bg=BLUE, fg="white", relief="flat", padx=16).pack(pady=8)
+def button(parent, text, command, primary=True, side=None):
+    """Кнопка як на сайті: заокруглена, заповнена або з рамкою."""
+    font = tkfont.Font(family="Segoe UI", size=10, weight="bold")
+    w, h, r = font.measure(text.upper()) + 44, 38, 6
+    c = tk.Canvas(parent, width=w, height=h, bg=parent["bg"], highlightthickness=0, cursor="hand2")
+    pts = [r, 1, r, 1, w-r, 1, w-r, 1, w-1, 1, w-1, r, w-1, r, w-1, h-r, w-1, h-r, w-1, h-1, w-r, h-1,
+           w-r, h-1, r, h-1, r, h-1, 1, h-1, 1, h-r, 1, h-r, 1, r, 1, r, 1, 1]
+    base = BLUE if primary else parent["bg"]
+    shape = c.create_polygon(pts, smooth=True, fill=base, outline=BLUE, width=2)
+    c.create_text(w // 2, h // 2, text=text.upper(), fill="white", font=font)
+    c.bind("<Enter>", lambda _: c.itemconfig(shape, fill="#1565c0"))
+    c.bind("<Leave>", lambda _: c.itemconfig(shape, fill=base))
+    c.bind("<Button-1>", lambda _: command())
+    c.pack(pady=8, padx=6, side=side or "top")
+
+
+def read_sheet(gid):
+    url = SHEET_URL + gid + "&single=true&output=csv"
+    return [r for r in csv.reader(io.StringIO(download(url).decode("utf-8-sig")))][1:]
+
+
+def text_page(page, gid, render):
+    box = tk.Text(page, bg=CARD, fg="white", wrap="word", relief="flat", padx=18, pady=12, font=("Segoe UI", 11))
+    box.pack(fill="both", expand=True, padx=12, pady=8)
+    box.tag_config("title", font=("Segoe UI", 14, "bold"), foreground=BLUE)
+
+    def fill(rows, err):
+        box.config(state="normal")
+        box.delete("1.0", "end")
+        for row in rows or []:
+            if row and row[0].strip():
+                title, body = render(row + [""] * 3)
+                box.insert("end", title + "\n", "title")
+                box.insert("end", body + "\n\n")
+        if err:
+            box.insert("end", explain(err))
+        box.config(state="disabled")
+
+    button(page, "Оновити", lambda: run(lambda: read_sheet(gid), fill), False)
+    run(lambda: read_sheet(gid), fill)
 
 
 def table(parent, cols):
@@ -216,17 +355,65 @@ def auth_screen(register=False):
 
 
 def main_screen():
+    try:
+        banner = tk.PhotoImage(file=os.path.join(SRC, "header.png"))
+        head = tk.Label(root, image=banner, bg=NAVY, bd=0)
+        head.image = banner
+        head.pack(fill="x")
+    except tk.TclError:
+        pass
     book = ttk.Notebook(root)
     book.pack(fill="both", expand=True)
     pages = {}
-    for name in ("Рейс", "Історія", "Водії", "Налаштування"):
+    for name in ("Рейс", "Історія", "Рейтинг", "Досягнення", "Події", "Новини", "Правила", "Налаштування"):
         pages[name] = tk.Frame(book, bg=NAVY)
         book.add(pages[name], text=name)
 
-    tk.Label(pages["Рейс"], image=logo, bg=NAVY).pack(pady=8)
+    style.layout("Site.TNotebook.Tab", [])
+    book.configure(style="Site.TNotebook")
+    links_bar = {}
+
+    def show(name):
+        book.select(pages[name])
+        for n, (text, line) in links_bar.items():
+            text.config(fg=BLUE if n == name else "#94a3b8")
+            line.config(bg=BLUE if n == name else NAVY)
+
+    def nav_link(name):
+        item = tk.Frame(nav, bg=NAVY)
+        item.pack(side="left", padx=9)
+        text = tk.Label(item, text=name, bg=NAVY, fg="#94a3b8", font=("Segoe UI", 10, "bold"), cursor="hand2")
+        text.pack()
+        line = tk.Frame(item, bg=NAVY, height=2)
+        line.pack(fill="x")
+        text.bind("<Button-1>", lambda _: show(name))
+        links_bar[name] = (text, line)
+
+    nav = tk.Frame(root, bg=NAVY)
+    nav.pack(before=book, pady=8)
+    for name in pages:
+        nav_link(name)
+    show("Рейс")
+
     label(pages["Рейс"], cfg["nick"], 18, BLUE)
     state = label(pages["Рейс"], "Очікую гру…", 14)
     info = label(pages["Рейс"], "", 13)
+    cards = tk.Frame(pages["Рейс"], bg=NAVY)
+    cards.pack(pady=12)
+    stats = {}
+    for name in ("Доставок", "Кілометрів", "Звання", "Місце"):
+        card = tk.Frame(cards, bg=CARD, highlightbackground=BLUE, highlightthickness=1, width=190, height=90)
+        card.pack(side="left", padx=8)
+        card.pack_propagate(False)
+        stats[name] = label(card, "—", 18, BLUE)
+        label(card, name, 10)
+    bar = tk.Frame(pages["Рейс"], bg=NAVY)
+    bar.pack(pady=8)
+    button(bar, "Наш сайт", lambda: webbrowser.open(SITE_URL), side="left")
+    button(bar, "Статистика", lambda: webbrowser.open(SITE_URL + "tracker"), False, "left")
+    button(bar, "Галерея", lambda: webbrowser.open(SITE_URL + "gallery"), False, "left")
+    text_page(pages["Новини"], "597157848", lambda r: (f"{r[1]}  ·  {r[0]}", r[2]))
+    text_page(pages["Правила"], "1069877017", lambda r: (f"{r[0]}. {r[1]}", r[2]))
 
     hist = table(pages["Історія"], ("Гра", "Режим", "Звідки", "Куди", "Вантаж", "Км", "Дохід", "Статус"))
 
@@ -235,16 +422,95 @@ def main_screen():
         for t in reversed(cfg["history"]):
             hist.insert("", "end", values=[t.get(k, "") for k in ("game", "mode", "source", "destination", "cargo", "km", "revenue", "status")])
 
-    drivers = table(pages["Водії"], ("Нік", "Посада", "Доставок", "Км", "Реальна", "Гонка", "WoT"))
+    drivers = table(pages["Рейтинг"], ("Місце", "Нік", "Звання", "Доставок", "Км", "Реальна", "Гонка", "WoT"))
+    for c in drivers["columns"]:
+        drivers.column(c, width=100)
+    my_rank = label(pages["Досягнення"], "Завантаження…", 16, BLUE)
+    awards = table(pages["Досягнення"], ("Досягнення", "Прогрес", "Стан"))
 
     def got_drivers(res, err):
         if err:
-            return messagebox.showerror("Водії", explain(err))
+            return my_rank.config(text=explain(err))
         drivers.delete(*drivers.get_children())
-        for d in res["drivers"]:
-            drivers.insert("", "end", values=d)
+        me = [cfg["nick"], "", 0, 0, 0, 0, 0]
+        place = "—"
+        for i, d in enumerate(res["drivers"], 1):
+            nick, role, count, km, real, race, wot = (d + [0] * 7)[:7]
+            drivers.insert("", "end", values=(i, nick, rank(km), count, km, real, race, wot))
+            if str(nick) == str(cfg["nick"]):
+                me, place = d, i
+        my_rank.config(text=f"{rank(me[3])} · місце {place}")
+        for name, value in zip(stats, (me[2], me[3], rank(me[3]), place)):
+            stats[name].config(text=value)
+        awards.delete(*awards.get_children())
+        for col, need, name in ACHIEVEMENTS:
+            have = me[col]
+            awards.insert("", "end", values=(name, f"{min(have, need)} / {need}", "🏆" if have >= need else "—"))
 
-    button(pages["Водії"], "Оновити", lambda: run(lambda: api("drivers"), got_drivers))
+    def reload_drivers():
+        run(lambda: api("drivers"), got_drivers)
+
+    button(pages["Рейтинг"], "Оновити", reload_drivers)
+    reload_drivers()
+
+    events = table(pages["Події"], ("Дата", "Назва", "Старт", "Звідки", "Куди", "Сервер"))
+    links = {}
+
+    def got_events(res, err):
+        if err:
+            return
+        events.delete(*events.get_children())
+        for _, values, url in res:
+            links[events.insert("", "end", values=values)] = url
+
+    def open_event(_):
+        url = links.get(next(iter(events.selection()), None), "")
+        if url.startswith("https://"):
+            webbrowser.open(url)
+
+    events.bind("<Double-1>", open_event)
+    label(pages["Події"], "Подвійне натискання відкриває подію", 9, BLUE)
+    button(pages["Події"], "Оновити", lambda: run(load_events, got_events))
+    run(load_events, got_events)
+
+    icon = None
+    try:
+        import pystray
+        from PIL import Image
+
+        def ui(action):
+            return lambda *_: results.put((lambda r, e: action(), None, None))
+
+        def quit_app():
+            icon.stop()
+            root.destroy()
+
+        icon = pystray.Icon("HortTracker", Image.open(os.path.join(SRC, "logo.png")), "Hort Trans Tracker",
+                            pystray.Menu(pystray.MenuItem("Відкрити", ui(root.deiconify), default=True),
+                                         pystray.MenuItem("Вийти", ui(quit_app))))
+        icon.run_detached()
+        root.protocol("WM_DELETE_WINDOW", root.withdraw)  # хрестик ховає в трей
+    except ImportError:
+        pass
+
+    def got_update(asset, err):
+        if err or not asset:
+            return
+        root.deiconify()
+        if not messagebox.askyesno("Оновлення", "Є нова версія трекера. Оновити зараз?"):
+            return
+
+        def installed(r, e):
+            if e:
+                return messagebox.showerror("Оновлення", explain(e))
+            if icon:
+                icon.stop()
+            root.destroy()
+
+        run(lambda: apply_update(asset), installed)
+
+    run(find_update, got_update)
+    label(pages["Налаштування"], f"Версія {VERSION}", 9)
 
     hook = field(pages["Налаштування"], "Discord вебхук", cfg.get("webhook", ""), show="•")
 
@@ -262,6 +528,8 @@ def main_screen():
     def logout():
         cfg.pop("token", None)
         save()
+        if icon:
+            icon.stop()
         root.destroy()
 
     button(pages["Налаштування"], "Вийти з акаунта", logout)
@@ -301,6 +569,14 @@ def main_screen():
                     else:
                         d["destination"] = ""
                     live.update(time=time.time(), data=d)
+                    job = f"{d['source']}>{d['destination']}>{d['cargo']}"
+                    if d["destination"] and job != cfg.get("job"):
+                        cfg["job"] = job
+                        save()
+                        if cfg.get("webhook"):
+                            card = embed(d, cfg["nick"], True)
+                            hook_url = cfg["webhook"]
+                            run(lambda u=hook_url, c=card: post(u, c))
                     state.config(text=f"{d['game']} · {'пауза' if d['paused'] else 'в дорозі'} · {abs(d['speed']):.0f} км/год")
                     mode = trip_mode(d["game"], d["market"], cfg.get("peak", 0))
                     info.config(text=f"{mode}\n{d['source']} → {d['destination']}\n{d['cargo']}" if d["destination"] else "Без вантажу")
@@ -312,17 +588,20 @@ def main_screen():
                 save()
                 show_history()
                 if cfg.get("webhook"):
-                    money = "$" if d["game"] == "ATS" else "€"
-                    text = (f"🚛 **{cfg['nick']}** · {d['game']} · {d['mode']} · {d['status']}\n{d['source']} → {d['destination']}\n"
-                            f"Вантаж: {d['cargo']} · {d['km']} км · {d['revenue']} {money} · пошкодження {d['damage']:.0f}%")
+                    card = embed(d, cfg["nick"])
                     url = cfg["webhook"]
-                    run(lambda: post(url, {"content": text, "allowed_mentions": {"parse": []}}))
+                    run(lambda u=url, c=card: post(u, c))
         except (BlockingIOError, ValueError, KeyError):
             pass
         root.after(500, poll)
 
-    if DISCORD_APP_ID:
-        threading.Thread(target=presence, daemon=True).start()
+    status = label(pages["Налаштування"], discord["status"], 10, BLUE)
+
+    def refresh_status():
+        status.config(text=discord["status"])
+        root.after(3000, refresh_status)
+
+    refresh_status()
     def admin_tab(res, err):
         if err:  # не адміністратор або немає зв’язку
             return
@@ -370,6 +649,8 @@ def pump():
     root.after(200, pump)
 
 
+if DISCORD_APP_ID:
+    threading.Thread(target=presence, daemon=True).start()
 main_screen() if cfg.get("token") else auth_screen(not cfg.get("login"))
 pump()
 root.mainloop()
