@@ -57,23 +57,37 @@ def profiles(game):
     folders += [(f, "  (Steam Cloud)") for f in cloud_folders(game)]
     for folder, mark in folders:
         for path in glob.glob(os.path.join(glob.escape(folder), "*")):
-            if os.path.isdir(os.path.join(path, "save")):
+            # порожні профілі (без жодного збереження) не показуємо
+            if glob.glob(os.path.join(glob.escape(path), "save", "*", "game.sii")):
                 found.append((unhex(os.path.basename(path)) + mark, path))
     return sorted(found)
+
+
+def save_title(folder):
+    """Назва, яку збереженню дав гравець. Для авто- і швидких збережень - за назвою папки."""
+    name = ""
+    try:
+        m = re.search(r'^ name: "?(.*?)"?\r?$', read(os.path.join(folder, "info.sii")), re.M)
+        if m:  # кирилиця записана як \xd0\x...
+            raw = m[1].encode("utf-8", "surrogateescape")
+            raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda x: bytes([int(x[1], 16)]), raw)
+            name = raw.decode("utf-8", "replace").strip()
+    except OSError:
+        pass
+    if name and not name.startswith("@@"):
+        return name
+    slot = os.path.basename(folder)
+    if slot.startswith("autosave"):
+        return f"Автозбереження ({slot})"
+    if slot.startswith("quicksave"):
+        return "Швидке збереження"
+    return f"Без назви ({slot})"
 
 
 def saves(profile):
     found = []
     for path in glob.glob(os.path.join(glob.escape(profile), "save", "*", "game.sii")):
-        folder = os.path.dirname(path)
-        title = os.path.basename(folder)
-        try:
-            m = re.search(r'^ name: "?(.*?)"?\r?$', read(os.path.join(folder, "info.sii")), re.M)
-            if m and m[1]:  # кирилиця записана як \xd0\x...
-                title = re.sub(r"\\x([0-9a-fA-F]{2})", lambda x: chr(int(x[1], 16)), m[1])
-                title = title.encode("latin-1").decode("utf-8")
-        except (OSError, UnicodeError):
-            pass
+        title = save_title(os.path.dirname(path))
         when = os.path.getmtime(path)
         found.append((when, f"{title}  ({time.strftime('%d.%m %H:%M', time.localtime(when))})", path))
     return [(label, path) for _, label, path in sorted(found, reverse=True)]
