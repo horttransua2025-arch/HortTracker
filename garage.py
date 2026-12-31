@@ -38,13 +38,27 @@ def unhex(name):
         return name
 
 
+def cloud_folders(game):
+    """Профілі зі Steam Cloud: Steam/userdata/<акаунт>/<гра>/remote/profiles."""
+    try:
+        import winreg
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam")
+        steam = winreg.QueryValueEx(key, "SteamPath")[0]
+    except (ImportError, OSError):
+        return []
+    app = {"ETS2": "227300", "ATS": "270880"}[game]
+    return glob.glob(os.path.join(glob.escape(steam), "userdata", "*", app, "remote", "profiles"))
+
+
 def profiles(game):
     base = os.path.join(documents(), GAMES[game][0])
     found = []
-    for folder in ("profiles", "steam_profiles"):
-        for path in glob.glob(os.path.join(glob.escape(base), folder, "*")):
+    folders = [(os.path.join(base, f), "") for f in ("profiles", "steam_profiles")]
+    folders += [(f, "  (Steam Cloud)") for f in cloud_folders(game)]
+    for folder, mark in folders:
+        for path in glob.glob(os.path.join(glob.escape(folder), "*")):
             if os.path.isdir(os.path.join(path, "save")):
-                found.append((unhex(os.path.basename(path)), path))
+                found.append((unhex(os.path.basename(path)) + mark, path))
     return sorted(found)
 
 
@@ -327,7 +341,7 @@ def build(page, api, run, button, explain, navy, card, blue):
         fill(trailer, [])
         note.config(text="")
         if not picked(slot):
-            note.config(text="Збережень не знайдено. Вимкніть Steam Cloud у профілі гри та збережіться.")
+            note.config(text="Збережень не знайдено. Зайдіть у гру, збережіться та натисніть «Оновити».")
             return
         try:
             save = Save(read(picked(slot)))
@@ -415,6 +429,7 @@ def build(page, api, run, button, explain, navy, card, blue):
         picked_game = picked(game)
         on_game()
 
+    page.bind("<Map>", lambda _: on_game())  # щоразу при відкритті вкладки список свіжий
     fill(game, [(n, n) for n in GAMES])
     game.bind("<<ComboboxSelected>>", game_changed)
     profile.bind("<<ComboboxSelected>>", on_profile)
