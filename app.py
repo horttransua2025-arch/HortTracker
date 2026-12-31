@@ -4,6 +4,7 @@ from datetime import date, datetime
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk, messagebox
+import garage
 
 SRC = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(os.environ.get("APPDATA", SRC), "HortTracker")
@@ -440,7 +441,7 @@ def main_screen():
     book = ttk.Notebook(root)
     book.pack(fill="both", expand=True)
     pages = {}
-    for name in ("Рейс", "Історія", "Рейтинг", "Досягнення", "Події", "Новини", "Правила", "Налаштування"):
+    for name in ("Рейс", "Історія", "Рейтинг", "Досягнення", "Гараж", "Події", "Новини", "Правила", "Налаштування"):
         pages[name] = tk.Frame(book, bg=NAVY)
         book.add(pages[name], text=name)
 
@@ -456,7 +457,7 @@ def main_screen():
 
     def nav_link(name):
         item = tk.Frame(nav, bg=NAVY)
-        item.pack(side="left", padx=9)
+        item.pack(side="left", padx=6)
         text = tk.Label(item, text=name, bg=NAVY, fg="#94a3b8", font=(HEAD, 10), cursor="hand2")
         text.pack()
         line = tk.Frame(item, bg=NAVY, height=2)
@@ -491,6 +492,8 @@ def main_screen():
     button(bar, "Галерея", lambda: webbrowser.open(SITE_URL + "gallery"), False, "left")
     text_page(pages["Новини"], "597157848", lambda r: (f"{r[1]}  ·  {r[0]}", r[2]))
     text_page(pages["Правила"], "1069877017", lambda r: (f"{r[0]}. {r[1]}", r[2]))
+
+    garage.build(pages["Гараж"], api, run, button, explain, NAVY, CARD, BLUE)
 
     scroll = ttk.Scrollbar(pages["Історія"], orient="vertical")
     scroll.pack(side="right", fill="y")
@@ -747,22 +750,25 @@ def main_screen():
 
 
 def got_update(asset, err):
-    if err or not asset:
+    """Нова версія ставиться сама; під час рейсу чекаємо його завершення."""
+    if err or not asset or cfg.get("job"):
         return
-    root.deiconify()
-    new = asset["version"]
-    if not messagebox.askyesno("Доступне оновлення",
-                               f"Вийшла нова версія {new}.\nУ вас версія {VERSION}.\n\nВстановити зараз?"):
-        return
+    root.title(f"Hort Trans Tracker · оновлення до версії {asset['version']}…")
 
     def installed(r, e):
-        if e:
-            return messagebox.showerror("Оновлення", explain(e))
+        if e:  # спробуємо пізніше
+            root.title(f"Hort Trans Tracker · версія {VERSION}")
+            return
         for icon in tray:
             icon.stop()
         root.destroy()
 
     run(lambda: apply_update(asset), installed)
+
+
+def check_updates():
+    run(find_update, got_update)
+    root.after(30 * 60 * 1000, check_updates)
 
 
 def pump():
@@ -776,7 +782,7 @@ def pump():
 if DISCORD_APP_ID:
     threading.Thread(target=presence, daemon=True).start()
 root.title(f"Hort Trans Tracker · версія {VERSION}")
-run(find_update, got_update)
+check_updates()
 main_screen() if cfg.get("token") else auth_screen(not cfg.get("login"))
 pump()
 root.mainloop()

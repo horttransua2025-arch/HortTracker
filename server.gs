@@ -85,6 +85,29 @@ function doPost(e) {
       return reply({ ok: true });
     }
 
+    // Гараж компанії: код вантажівки з тюнінгом
+    if (d.action === 'share' || d.action === 'take') {
+      let garage = SS().getSheetByName('Гараж');
+      if (!garage) {
+        garage = SS().insertSheet('Гараж');
+        garage.appendRow(['Код', 'Дата', 'Нік', 'Гра', 'Техніка', 'Дані']);
+      }
+      const codes = garage.getDataRange().getValues().slice(1);
+      if (d.action === 'take') {
+        const row = codes.find(r => r[0] === String(d.code).trim().toUpperCase());
+        return row ? reply({ ok: true, data: row[5] }) : reply({ ok: false, error: 'Такого коду немає' });
+      }
+      const data = String(d.data || '');
+      if (data.length > 49000 || !/^eN[A-Za-z0-9+\/=]+$/.test(data)) return reply({ ok: false, error: 'Неправильні дані' });
+      const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code;
+      do {
+        code = 'HT-' + Array.from({ length: 6 }, () => abc[Math.floor(Math.random() * abc.length)]).join('');
+      } while (codes.some(r => r[0] === code));
+      garage.appendRow([code, new Date(), safe(me[2] || me[0]), safe(d.game), safe(d.title), data]);
+      return reply({ ok: true, code: code });
+    }
+
     let trips = SS().getSheetByName('Рейси');
     if (!trips) {
       trips = SS().insertSheet('Рейси');
