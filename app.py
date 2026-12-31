@@ -105,7 +105,7 @@ def api(action, **data):
     return res
 
 
-SITE_URL = "https://htua-company.github.io/htua.vtc/"
+SITE_URL = "https://horttransua2025-arch.github.io/horttranslogisticscompany/"
 SHEET_URL = ("https://docs.google.com/spreadsheets/d/e/2PACX-1vS5NyXXu9G7GcKPyl4eABBhoNTzJlG40Wukz-k5QTq6U4YLNrkc3f196JS3"
              "Mw2lHuOlxgKi8IwU1ST6/pub?gid=")
 discord = {"status": "Discord: не вказано Application ID"}
