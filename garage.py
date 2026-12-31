@@ -1,5 +1,5 @@
 """Гараж компанії: вантажівка й причіп з тюнінгом переходять між водіями за кодом."""
-import base64, glob, json, os, random, re, shutil, subprocess, time, zlib
+import base64, glob, json, os, random, re, shutil, subprocess, sys, tempfile, time, zlib
 import tkinter as tk
 from tkinter import ttk, messagebox
 
@@ -29,6 +29,29 @@ def write(path, text):
     with open(path + ".tmp", "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
         f.write(text)
     os.replace(path + ".tmp", path)
+
+
+DECRYPTOR = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))),
+                         "SII_Decrypt.exe")
+
+
+def read_sii(path):
+    """Текст .sii. Зашифрований файл розшифровує SII_Decrypt у тимчасову копію, оригінал не чіпає."""
+    with open(path, "rb") as f:
+        head = f.read(8)
+    if head == b"SiiNunit" or not os.path.exists(DECRYPTOR):
+        return read(path)
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "out.sii")
+        try:
+            subprocess.run([DECRYPTOR, path, out], stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=60, creationflags=0x08000000 if os.name == "nt" else 0)
+            text = read(out)
+        except (OSError, subprocess.SubprocessError):
+            text = ""
+    if not text.startswith("SiiNunit"):
+        raise RuntimeError("Не вдалося розшифрувати збереження")
+    return text
 
 
 def unhex(name):
@@ -70,12 +93,12 @@ def save_title(folder):
     """Назва, яку збереженню дав гравець. Для авто- і швидких збережень - за назвою папки."""
     name = ""
     try:
-        m = re.search(r'^ name: "?(.*?)"?\r?$', read(os.path.join(folder, "info.sii")), re.M)
+        m = re.search(r'^ name: "?(.*?)"?\r?$', read_sii(os.path.join(folder, "info.sii")), re.M)
         if m:  # кирилиця записана як \xd0\x...
             raw = m[1].encode("utf-8", "surrogateescape")
             raw = re.sub(rb"\\x([0-9a-fA-F]{2})", lambda x: bytes([int(x[1], 16)]), raw)
             name = raw.decode("utf-8", "replace").strip()
-    except OSError:
+    except (OSError, RuntimeError):
         pass
     if name and not name.startswith("@@"):
         return name
@@ -99,7 +122,7 @@ def saves(profile):
     found = []
     for path in glob.glob(os.path.join(glob.escape(profile), "save", "*", "game.sii")):
         title = save_title(os.path.dirname(path))
-        if not is_text(path):
+        if not is_text(path) and not os.path.exists(DECRYPTOR):
             title += "  [зашифроване]"
         when = os.path.getmtime(path)
         found.append((when, f"{title}  ({time.strftime('%d.%m %H:%M', time.localtime(when))})", path))
@@ -382,7 +405,7 @@ def build(page, api, run, button, explain, navy, card, blue):
             note.config(text="Збережень не знайдено. Зайдіть у гру, збережіться та натисніть «Оновити».")
             return
         try:
-            save = Save(read(picked(slot)))
+            save = Save(read_sii(picked(slot)))
             fill(truck, save.owned("trucks"))
             fill(trailer, save.owned("trailers"), [("Без причепа", None)])
             opened["ok"] = True
@@ -403,7 +426,7 @@ def build(page, api, run, button, explain, navy, card, blue):
     def make_code():
         if not opened or not picked(truck):
             return messagebox.showinfo("Гараж", "Виберіть збереження та вантажівку")
-        save = Save(read(picked(slot)))
+        save = Save(read_sii(picked(slot)))
         blob = pack(save, picked(game), picked(truck), picked(trailer))
         if len(blob) > 49000:
             return messagebox.showerror("Гараж", "Забагато деталей для одного коду. Спробуйте без причепа.")
@@ -435,7 +458,7 @@ def build(page, api, run, button, explain, navy, card, blue):
                     raise RuntimeError(f"Цей код для гри {data['game']}")
                 if running(name):
                     raise RuntimeError("Спочатку закрийте гру")
-                save = Save(read(path))
+                save = Save(read_sii(path))
                 city = install(save, data)
                 backup = f"{path}.hort_backup_{time.strftime('%Y%m%d_%H%M%S')}"
                 shutil.copy(path, backup)
