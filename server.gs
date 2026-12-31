@@ -86,16 +86,33 @@ function doPost(e) {
     }
 
     // Гараж компанії: код вантажівки з тюнінгом
-    if (d.action === 'share' || d.action === 'take') {
+    if (['share', 'take', 'claim', 'codes'].indexOf(d.action) >= 0) {
+      if (d.action === 'share' && me[3] !== ADMIN) return reply({ ok: false, error: 'Лише для адміністратора' });
       let garage = SS().getSheetByName('Гараж');
       if (!garage) {
         garage = SS().insertSheet('Гараж');
         garage.appendRow(['Код', 'Дата', 'Нік', 'Гра', 'Техніка', 'Дані']);
       }
+      if (!garage.getRange(1, 7).getValue()) garage.getRange(1, 7).setValue('Використали');
       const codes = garage.getDataRange().getValues().slice(1);
-      if (d.action === 'take') {
-        const row = codes.find(r => r[0] === String(d.code).trim().toUpperCase());
-        return row ? reply({ ok: true, data: row[5] }) : reply({ ok: false, error: 'Такого коду немає' });
+      const used = r => String(r[6] || '').split(',').filter(String);
+      if (d.action === 'codes') {
+        const clean = s => String(s || '').replace('★ ', '').replace(/^\d+\. /, '');
+        return reply({ ok: true, codes: codes.map(r => {
+          const t = String(r[4]).split(' + ');
+          return [r[0], Utilities.formatDate(new Date(r[1]), 'Europe/Kyiv', 'dd.MM.yyyy'), r[3],
+            clean(t[0]), clean(t[1]) || '—', r[2], me[3] === ADMIN ? used(r).join(', ') : (used(r).indexOf(String(me[0])) >= 0 ? 'Вами ✅' : '')];
+        }).reverse() });
+      }
+      if (d.action === 'take' || d.action === 'claim') {
+        if (d.v !== 2) return reply({ ok: false, error: 'Оновіть трекер' });
+        const i = codes.findIndex(r => r[0] === String(d.code).trim().toUpperCase());
+        if (i < 0) return reply({ ok: false, error: 'Такого коду немає' });
+        const list = used(codes[i]), login = String(me[0]);
+        if (list.indexOf(login) >= 0) return reply({ ok: false, error: 'Ви вже використали цей код' });
+        if (d.action === 'take') return reply({ ok: true, data: codes[i][5] });
+        garage.getRange(i + 2, 7).setValue(list.concat(login).join(','));
+        return reply({ ok: true });
       }
       const data = String(d.data || '');
       if (data.length > 49000 || !/^eN[A-Za-z0-9+\/=]+$/.test(data)) return reply({ ok: false, error: 'Неправильні дані' });

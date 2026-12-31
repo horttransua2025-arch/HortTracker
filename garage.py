@@ -379,7 +379,7 @@ def build(page, api, run, button, explain, navy, card, blue):
         i = box.current()
         return box.items[i][1] if i >= 0 else None
 
-    text("Одна людина створює код, інша вводить його і отримує таку саму вантажівку з тюнінгом.", blue)
+    text("Адмін створює код, водій вводить його й отримує таку саму вантажівку. Кожен код: один раз на водія.", blue)
     grid.pack(pady=4)
     game = combo(0, "Гра")
     profile = combo(1, "Профіль")
@@ -459,21 +459,33 @@ def build(page, api, run, button, explain, navy, card, blue):
                 if running(name):
                     raise RuntimeError("Спочатку закрийте гру")
                 save = Save(read_sii(path))
-                city = install(save, data)
+                city = install(save, data)  # поки що тільки в пам'яті
+            except (OSError, RuntimeError, ValueError, KeyError, StopIteration, TypeError) as e:
+                return messagebox.showerror("Гараж", str(e) or "Не вдалося змінити збереження")
+            # сервер позначає код використаним, і лише після цього пишемо у файл
+            run(lambda: api("claim", code=value, v=2), lambda r, e: finish(save, city, e))
+
+        def finish(save, city, err):
+            if err:
+                return messagebox.showerror("Гараж", explain(err))
+            try:
+                if running(name):
+                    raise RuntimeError("Гру запущено. Попросіть в адміна новий код і закрийте гру.")
                 backup = f"{path}.hort_backup_{time.strftime('%Y%m%d_%H%M%S')}"
                 shutil.copy(path, backup)
                 write(path, save.result())
-            except (OSError, RuntimeError, ValueError, KeyError, StopIteration, TypeError) as e:
-                return messagebox.showerror("Гараж", str(e) or "Не вдалося змінити збереження")
+            except (OSError, RuntimeError) as e:
+                return messagebox.showerror("Гараж", f"{e}\nКод уже зараховано: попросіть в адміна новий.")
             on_slot()
             messagebox.showinfo("Гараж", f"Додано в гараж: {city}.\nЗавантажте це збереження в грі.\n\n"
                                          f"Копія старого:\n{os.path.basename(backup)}")
 
-        run(lambda: api("take", code=value), done)
+        run(lambda: api("take", code=value, v=2), done)
 
     bar = tk.Frame(page, bg=navy)
     bar.pack()
-    button(bar, "Створити код", make_code, side="left")
+    admin_bar = tk.Frame(bar, bg=navy)
+    admin_bar.pack(side="left")
     button(bar, "Увімкнути текстові збереження", text_saves, False, "left")
     button(bar, "Оновити", on_game, False, "left")
     row = tk.Frame(page, bg=navy)
@@ -503,3 +515,5 @@ def build(page, api, run, button, explain, navy, card, blue):
     profile.bind("<<ComboboxSelected>>", on_profile)
     slot.bind("<<ComboboxSelected>>", on_slot)
     game_changed()
+    # app.py викликає це лише для адміна
+    return lambda: button(admin_bar, "Створити код", make_code, side="left")

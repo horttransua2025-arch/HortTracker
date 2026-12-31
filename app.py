@@ -493,7 +493,7 @@ def main_screen():
     text_page(pages["Новини"], "597157848", lambda r: (f"{r[1]}  ·  {r[0]}", r[2]))
     text_page(pages["Правила"], "1069877017", lambda r: (f"{r[0]}. {r[1]}", r[2]))
 
-    garage.build(pages["Гараж"], api, run, button, explain, NAVY, CARD, BLUE)
+    allow_codes = garage.build(pages["Гараж"], api, run, button, explain, NAVY, CARD, BLUE)
 
     scroll = ttk.Scrollbar(pages["Історія"], orient="vertical")
     scroll.pack(side="right", fill="y")
@@ -706,6 +706,38 @@ def main_screen():
         root.after(3000, refresh_status)
 
     refresh_status()
+    def codes_tab():
+        page = tk.Frame(book, bg=NAVY)
+        book.add(page, text="Коди")
+        pages["Коди"] = page
+        nav_link("Коди")
+        codes = table(page, ("Код", "Дата", "Гра", "Вантажівка", "Причіп", "Автор", "Використали"))
+        for col, width in zip(codes["columns"], (90, 85, 45, 170, 150, 90, 200)):
+            codes.column(col, width=width)
+
+        def fill(res, err):
+            if err:
+                return messagebox.showerror("Коди", explain(err))
+            codes.delete(*codes.get_children())
+            for row in res["codes"]:
+                codes.insert("", "end", values=row)
+
+        def copy(_):
+            picked = codes.selection()
+            if picked:
+                root.clipboard_clear()
+                root.clipboard_append(codes.item(picked[0])["values"][0])
+
+        def reload():
+            run(lambda: api("codes"), fill)
+
+        codes.bind("<Double-1>", copy)
+        label(page, "Подвійне натискання копіює код", 9, BLUE)
+        button(page, "Оновити", reload)
+        reload()
+
+    codes_tab()
+
     def admin_tab(res, err):
         if err:  # не адміністратор або немає зв’язку
             return
@@ -742,6 +774,7 @@ def main_screen():
         button(bar, "Видалити", lambda: change("delete"), False, "left")
         button(bar, "Оновити", reload, False, "left")
         fill(res, None)
+        allow_codes()
 
     run(lambda: api("admin_list"), admin_tab)
     show_history()
