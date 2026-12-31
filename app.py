@@ -655,6 +655,8 @@ def main_screen():
             return
         page = tk.Frame(book, bg=NAVY)
         book.add(page, text="Адмін")
+        pages["Адмін"] = page
+        nav_link("Адмін")
         users = table(page, ("Логін", "Нік", "Посада"))
 
         def fill(res, err):
@@ -677,10 +679,12 @@ def main_screen():
             run(lambda: api("admin_set", login=login, op=op),
                 lambda r, e: messagebox.showerror("Адмін", explain(e)) if e else reload())
 
-        button(page, "Підтвердити як водія", lambda: change("driver"))
-        button(page, "Зробити адміном", lambda: change("admin"))
-        button(page, "Видалити", lambda: change("delete"))
-        button(page, "Оновити список", reload)
+        bar = tk.Frame(page, bg=NAVY)
+        bar.pack()
+        button(bar, "Підтвердити", lambda: change("driver"), side="left")
+        button(bar, "Зробити адміном", lambda: change("admin"), False, "left")
+        button(bar, "Видалити", lambda: change("delete"), False, "left")
+        button(bar, "Оновити", reload, False, "left")
         fill(res, None)
 
     run(lambda: api("admin_list"), admin_tab)
