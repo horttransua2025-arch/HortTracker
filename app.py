@@ -11,7 +11,7 @@ os.makedirs(DATA, exist_ok=True)
 CFG = os.path.join(DATA, "config.json")
 NAVY, CARD, BLUE = "#0b1f45", "#14305f", "#2ea3f2"
 # ID застосунку з https://discord.com/developers/applications
-DISCORD_APP_ID = ""
+DISCORD_APP_ID = "1556417888879906857"
 # Адреса сервера трекера (закінчується на /exec)
 SERVER_URL = "https://script.google.com/macros/s/AKfycby8F9ROr3iQ1ZrwIxAt0fCqBu7wOi930bbKTELQ3K_E65bnlxLYy9PbpKd0xtj2aWOc/exec"
 live = {"time": 0, "data": None}
