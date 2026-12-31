@@ -1,0 +1,67 @@
+name: Build tracker
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: SCS SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://download.eurotrucksimulator2.com/scs_sdk_1_14.zip -OutFile sdk.zip
+          Expand-Archive sdk.zip sdk
+          $inc = (Get-ChildItem sdk -Recurse -Filter scssdk_telemetry.h | Select-Object -First 1).DirectoryName
+          cl /nologo /LD /EHsc /O2 /MT /utf-8 /I "$inc" plugin.cpp /Fe:hort_telemetry.dll
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyinstaller==6.11.1 pystray==0.19.5 pillow==11.0.0
+      - shell: pwsh
+        run: |
+          Set-Content version.py "VERSION = ${{ github.run_number }}`nREPO = '${{ github.repository }}'"
+      - run: python -c "from PIL import Image; Image.open('logo.png').save('icon.ico', sizes=[(16,16),(32,32),(48,48),(256,256)])"
+      - run: pyinstaller --onefile --icon icon.ico --noconsole --name HortTracker --add-data "hort_telemetry.dll;." --add-data "logo.png;." --add-data "header.png;." app.py
+      - name: Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --version=6.3.3 -y --no-progress
+          @'
+          [Setup]
+          AppId=HortTransTracker
+          AppName=Hort Trans Tracker
+          AppVersion=${{ github.run_number }}
+          AppPublisher=Hort Trans Logistics Company
+          DefaultDirName={localappdata}\Programs\HortTracker
+          PrivilegesRequired=lowest
+          DisableDirPage=yes
+          DisableProgramGroupPage=yes
+          CloseApplications=yes
+          SetupIconFile=icon.ico
+          UninstallDisplayIcon={app}\HortTracker.exe
+          OutputDir=dist
+          OutputBaseFilename=HortTracker-Setup
+          [Languages]
+          Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+          [Files]
+          Source: "dist\HortTracker.exe"; DestDir: "{app}"; Flags: ignoreversion
+          [Icons]
+          Name: "{userdesktop}\Hort Trans Tracker"; Filename: "{app}\HortTracker.exe"
+          Name: "{userprograms}\Hort Trans Tracker"; Filename: "{app}\HortTracker.exe"
+          [Run]
+          Filename: "{app}\HortTracker.exe"; Description: "Запустити Hort Trans Tracker"; Flags: nowait postinstall skipifsilent
+          '@ | Set-Content installer.iss -Encoding utf8BOM
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HortTracker
+          path: dist/*.exe
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${{ github.run_number }}" dist/HortTracker.exe dist/HortTracker-Setup.exe --title "Hort Tracker ${{ github.run_number }}" --notes "Нова версія"

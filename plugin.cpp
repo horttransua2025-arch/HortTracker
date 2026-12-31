@@ -12,7 +12,7 @@ static sockaddr_in addr;
 static std::string game, src, dst, cargo, truck, market;
 static bool onJob = false;
 static float peak = 0;
-static long long income = 0;
+static long long income = 0, planned = 0;
 static float speed = 0, odo = 0, fuel = 0;
 static bool paused = true;
 static DWORD last = 0;
@@ -26,7 +26,7 @@ static std::string num(double v) { char b[32]; snprintf(b, 32, "%.2f", v); retur
 static void emit(const std::string &type, const std::string &extra) {
     std::string j = "{\"type\":\"" + type + "\",\"game\":" + esc(game) + ",\"source\":" + esc(src) +
         ",\"destination\":" + esc(dst) + ",\"cargo\":" + esc(cargo) + ",\"truck\":" + esc(truck) +
-        ",\"market\":" + esc(market) + ",\"income\":" + std::to_string(income) + extra + "}";
+        ",\"market\":" + esc(market) + ",\"income\":" + std::to_string(income) + ",\"planned\":" + std::to_string(planned) + extra + "}";
     sendto(sock, j.c_str(), (int)j.size(), 0, (sockaddr *)&addr, sizeof(addr));
 }
 static double value(const scs_named_value_t *a) {
@@ -35,6 +35,7 @@ static double value(const scs_named_value_t *a) {
     if (v.type == SCS_VALUE_TYPE_s64) return (double)v.value_s64.value;
     if (v.type == SCS_VALUE_TYPE_u64) return (double)v.value_u64.value;
     if (v.type == SCS_VALUE_TYPE_s32) return v.value_s32.value;
+    if (v.type == SCS_VALUE_TYPE_u32) return v.value_u32.value;
     return 0;
 }
 
@@ -52,6 +53,7 @@ SCSAPI_VOID on_config(const scs_event_t, const void *const info, const scs_conte
             else if (n == "source.city") src = s;
             else if (n == "destination.city") dst = s;
             else if (n == "job.market") market = s;
+            else if (n == "planned_distance.km") planned = (long long)value(a);
             else if (n == "income") income = (long long)value(a);
         } else if (n == "brand") brand = s;
         else if (n == "name") model = s;

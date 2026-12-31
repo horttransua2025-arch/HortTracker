@@ -190,11 +190,30 @@ def embed(d, nick, start=False):
         icon = {"WoT": "🌍", "Гонка": "🏎️"}.get(d["mode"], "🛣️")
         fields += [field("📏 Відстань", f"{d['km']} км"), field("💰 Дохід", f"{d['revenue']} {money}"),
                    field("🔧 Пошкодження", f"{d['damage']:.0f}%"), field(f"{icon} Режим", d["mode"], False)]
+    if not start and d.get("planned"):
+        fields.append(field("🛣️ Прогрес", progress(d["km"], d["planned"]), False))
+    elif d.get("planned"):
+        fields.append(field("🛣️ Відстань рейсу", f"{d['planned']} км", False))
     return {"allowed_mentions": {"parse": []}, "embeds": [{
         "title": title, "color": color, "url": SITE_URL + "tracker", "fields": fields,
         "thumbnail": {"url": SITE_URL + "images/logo.png"},
         "footer": {"text": "Hort Trans Logistics Company"},
         "timestamp": datetime.utcnow().isoformat() + "Z"}]}
+
+
+def progress(done, total, width=20):
+    part = min(done / total, 1) if total else 0
+    filled = round(part * width)
+    return f"{'▰' * filled}{'▱' * (width - filled)}  {done:.0f} / {total:.0f} км ({part * 100:.0f}%)"
+
+
+def progress_bar(canvas, x, y, width, done, total, color):
+    """Смуга прогресу, як у TrucksBook."""
+    part = min(done / total, 1) if total else 0
+    canvas.create_rectangle(x, y, x + width, y + 22, fill="#1b3566", outline="")
+    canvas.create_rectangle(x, y, x + width * part, y + 22, fill=color, outline="")
+    canvas.create_text(x + 8, y + 11, anchor="w", fill="white", font=(BODY, 10),
+                       text=f"{done:.0f} / {total:.0f} км  ·  {part * 100:.0f}%")
 
 
 def explain(err):
@@ -239,6 +258,7 @@ style = ttk.Style()
 style.theme_use("clam")
 style.configure(".", background=NAVY, bordercolor=NAVY, lightcolor=NAVY, darkcolor=NAVY, font=(BODY, 10))
 style.configure("Treeview.Heading", font=(HEAD, 9), relief="flat")
+style.configure("Vertical.TScrollbar", background=CARD, troughcolor=NAVY, arrowcolor=BLUE)
 style.configure("TNotebook", background=NAVY, borderwidth=0)
 style.configure("TNotebook.Tab", background=CARD, foreground="white", padding=(18, 9), font=(HEAD, 10))
 style.map("TNotebook.Tab", background=[("selected", BLUE)])
@@ -453,6 +473,8 @@ def main_screen():
     label(pages["Рейс"], cfg["nick"], 18, BLUE)
     state = label(pages["Рейс"], "Очікую гру…", 14)
     info = label(pages["Рейс"], "", 13)
+    road = tk.Canvas(pages["Рейс"], height=24, width=808, bg=NAVY, highlightthickness=0)
+    road.pack()
     cards = tk.Frame(pages["Рейс"], bg=NAVY)
     cards.pack(pady=12)
     stats = {}
@@ -470,12 +492,30 @@ def main_screen():
     text_page(pages["Новини"], "597157848", lambda r: (f"{r[1]}  ·  {r[0]}", r[2]))
     text_page(pages["Правила"], "1069877017", lambda r: (f"{r[0]}. {r[1]}", r[2]))
 
-    hist = table(pages["Історія"], ("Гра", "Режим", "Звідки", "Куди", "Вантаж", "Км", "Дохід", "Статус"))
+    scroll = ttk.Scrollbar(pages["Історія"], orient="vertical")
+    scroll.pack(side="right", fill="y")
+    hist = tk.Canvas(pages["Історія"], bg=NAVY, highlightthickness=0, yscrollcommand=scroll.set)
+    hist.pack(fill="both", expand=True, padx=8, pady=8)
+    scroll.config(command=hist.yview)
+    hist.bind_all("<MouseWheel>", lambda e: book.index("current") == 1 and hist.yview_scroll(-e.delta // 120, "units"))
 
     def show_history():
-        hist.delete(*hist.get_children())
+        hist.delete("all")
+        y = 4
         for t in reversed(cfg["history"]):
-            hist.insert("", "end", values=[t.get(k, "") for k in ("game", "mode", "source", "destination", "cargo", "km", "revenue", "status")])
+            ok = t["status"] == "Доставлено"
+            color = "#2ecc71" if ok else "#d9534f"
+            money = "$" if t["game"] == "ATS" else "€"
+            hist.create_rectangle(2, y, 850, y + 104, fill=CARD, outline="#1f6fb0")
+            hist.create_text(16, y + 10, anchor="nw", fill="white", font=(HEAD, 11),
+                             text=f"🚚 {t['source']} → {t['destination']}")
+            hist.create_text(16, y + 36, anchor="nw", fill="#94a3b8", font=(BODY, 10), width=650,
+                             text=f"📦 {t['cargo']}   👤 {cfg['nick']}\n{t['game']} · {t.get('mode', '')} · {t['revenue']} {money}")
+            hist.create_rectangle(722, y + 12, 836, y + 40, fill=color, outline="")
+            hist.create_text(779, y + 26, fill="white", font=(HEAD, 9), text=t["status"])
+            progress_bar(hist, 16, y + 76, 820, t["km"], t.get("planned") or t["km"], color)
+            y += 112
+        hist.config(scrollregion=(0, 0, 854, y))
 
     drivers = table(pages["Рейтинг"], ("Місце", "Нік", "Звання", "Доставок", "Км", "Реальна", "Гонка", "WoT"))
     for c in drivers["columns"]:
@@ -619,7 +659,7 @@ def main_screen():
                     live.update(time=time.time(), data=d)
                     job = f"{d['source']}>{d['destination']}>{d['cargo']}"
                     if d["destination"] and job != cfg.get("job"):
-                        cfg["job"] = job
+                        cfg.update(job=job, driven=0, odo=d["odometer"])
                         save()
                         if cfg.get("webhook"):
                             card = embed(d, cfg["nick"], True)
@@ -628,8 +668,21 @@ def main_screen():
                     state.config(text=f"{d['game']} · {'пауза' if d['paused'] else 'в дорозі'} · {abs(d['speed']):.0f} км/год")
                     mode = trip_mode(d["game"], d["market"], cfg.get("peak", 0))
                     info.config(text=f"{mode}\n{d['source']} → {d['destination']}\n{d['cargo']}" if d["destination"] else "Без вантажу")
+                    road.delete("all")
+                    if d["destination"]:
+                        step = d["odometer"] - cfg.get("odo", d["odometer"])
+                        cfg["odo"] = d["odometer"]
+                        if 0 < step < 5:
+                            before = int(cfg.get("driven", 0))
+                            cfg["driven"] = cfg.get("driven", 0) + step
+                            if int(cfg["driven"]) != before:
+                                save()
+                        progress_bar(road, 0, 1, 808, cfg.get("driven", 0), d.get("planned", 0), BLUE)
                     continue
-                d.update(km=round(d["km"]), revenue=round(d["revenue"]),
+                driven = cfg.pop("driven", 0)
+                cfg.pop("job", None)
+                road.delete("all")
+                d.update(km=round(d["km"] or driven), revenue=round(d["revenue"]),
                          mode=trip_mode(d["game"], d["market"], cfg.pop("peak", 0)))
                 cfg["history"] = (cfg["history"] + [d])[-200:]
                 cfg["queue"].append(d)
