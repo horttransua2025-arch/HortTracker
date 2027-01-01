@@ -172,34 +172,20 @@ def apply_update(asset):
     subprocess.Popen(["cmd", "/c", bat], env=env, creationflags=0x08000000)
 
 
-def embed(d, nick, start=False):
-    """Картка рейсу для вебхука Discord."""
-    if start:
-        title, color = "📦 Взято новий вантаж", 0x2EA3F2
-    elif d["status"] == "Доставлено":
-        title, color = "✅ Вантаж доставлено", 0x2ECC71
-    else:
-        title, color = "❌ Рейс скасовано", 0xE74C3C
-
-    def field(name, value, inline=True):
-        return {"name": name, "value": str(value or "—")[:256], "inline": inline}
-
-    fields = [field("👤 Водій", nick), field("🎮 Гра", d["game"]), field("🚚 Вантажівка", d.get("truck", "").strip()),
-              field("🛫 Звідки", d["source"]), field("🏁 Куди", d["destination"]), field("📦 Вантаж", d["cargo"])]
-    if not start:
-        money = "$" if d["game"] == "ATS" else "€"
-        icon = {"WoT": "🌍", "Гонка": "🏎️"}.get(d["mode"], "🛣️")
-        fields += [field("📏 Відстань", f"{d['km']} км"), field("💰 Дохід", f"{d['revenue']} {money}"),
-                   field("🔧 Пошкодження", f"{d['damage']:.0f}%"), field(f"{icon} Режим", d["mode"], False)]
-    if not start and d.get("planned"):
-        fields.append(field("🛣️ Прогрес", progress(d["km"], d["planned"]), False))
-    elif d.get("planned"):
-        fields.append(field("🛣️ Відстань рейсу", f"{d['planned']} км", False))
+def embed(d, nick, place="—"):
+    """Картка доставки для Discord, як у TrucksBook."""
+    ats = "ATS" in str(d["game"]).upper() or "AMERICAN" in str(d["game"]).upper()
+    km, mode = f"{float(d['km'] or 0):.0f} km", d.get("mode") or "—"
+    money = f"{float(d.get('revenue') or 0):,.0f}".replace(",", " ") + (" $" if ats else " €")
+    details = (f"Вантаж: {d['cargo']}\nПрийнята відстань: {km}\nПрибуток: {money}\n"
+               f"Вантажівка: {str(d.get('truck') or '—').strip()}\nСтатистика: {mode}\nПозиція в компанії: {place}.")
+    fields = [{"name": n, "value": str(v or "—")[:1024]} for n, v in
+              (("Від", d["source"]), ("До", d["destination"]), ("Деталі", details))]
     return {"allowed_mentions": {"parse": []}, "embeds": [{
-        "title": title, "color": color, "url": SITE_URL + "tracker", "fields": fields,
-        "thumbnail": {"url": SITE_URL + "images/logo.png"},
-        "footer": {"text": "Hort Trans Logistics Company"},
-        "timestamp": datetime.utcnow().isoformat() + "Z"}]}
+        "author": {"name": str(nick)}, "title": "Доставка", "url": SITE_URL + "drivers", "color": 0x2A6099,
+        "description": f"[{mode}] - {km}", "fields": fields,
+        "thumbnail": {"url": SITE_URL + ("images/ats.png" if ats else "images/ets2.png")},
+        "footer": {"text": "Hort Trans Tracker"}, "timestamp": datetime.utcnow().isoformat() + "Z"}]}
 
 
 def progress(done, total, width=20):
@@ -542,6 +528,8 @@ def main_screen():
             drivers.insert("", "end", values=(i, nick, rank(km), count, km, real, race, wot))
             if str(nick) == str(cfg["nick"]):
                 me, place = d, i
+        cfg["place"] = place
+        save()
         my_rank.config(text=f"{rank(me[3])} · місце {place}")
         for name, value in zip(stats, (me[2], me[3], rank(me[3]), place)):
             stats[name].config(text=value)
@@ -598,6 +586,7 @@ def main_screen():
         pass
 
     label(pages["Налаштування"], f"Версія {VERSION}", 9)
+    button(pages["Налаштування"], "Перевірити оновлення", check_now)
 
     hook = field(pages["Налаштування"], "Discord вебхук", cfg.get("webhook", ""), show="•")
 
@@ -664,10 +653,6 @@ def main_screen():
                     if d["destination"] and job != cfg.get("job"):
                         cfg.update(job=job, driven=0, odo=d["odometer"])
                         save()
-                        if cfg.get("webhook"):
-                            card = embed(d, cfg["nick"], True)
-                            hook_url = cfg["webhook"]
-                            run(lambda u=hook_url, c=card: post(u, c))
                     state.config(text=f"{d['game']} · {'пауза' if d['paused'] else 'в дорозі'} · {abs(d['speed']):.0f} км/год")
                     mode = trip_mode(d["game"], d["market"], cfg.get("peak", 0))
                     info.config(text=f"{mode}\n{d['source']} → {d['destination']}\n{d['cargo']}" if d["destination"] else "Без вантажу")
@@ -691,8 +676,8 @@ def main_screen():
                 cfg["queue"].append(d)
                 save()
                 show_history()
-                if cfg.get("webhook"):
-                    card = embed(d, cfg["nick"])
+                if cfg.get("webhook") and d["status"] == "Доставлено":
+                    card = embed(d, cfg["nick"], cfg.get("place", "—"))
                     url = cfg["webhook"]
                     run(lambda u=url, c=card: post(u, c))
         except (BlockingIOError, ValueError, KeyError):
@@ -797,6 +782,23 @@ def got_update(asset, err):
         root.destroy()
 
     run(lambda: apply_update(asset), installed)
+
+
+def check_now():
+    """Кнопка в налаштуваннях: перевіряє одразу й завжди відповідає."""
+    def done(asset, err):
+        if err:
+            text = "Не вдалося перевірити. Перевірте інтернет і спробуйте пізніше."
+        elif not asset:
+            text = f"У вас остання версія ({VERSION})."
+        elif cfg.get("job"):
+            text = f"Є версія {asset['version']}. Вона встановиться після рейсу."
+        else:
+            messagebox.showinfo("Оновлення", f"Є версія {asset['version']}. Трекер оновиться й перезапуститься.")
+            return got_update(asset, None)
+        messagebox.showinfo("Оновлення", text)
+
+    run(find_update, done)
 
 
 def check_updates():

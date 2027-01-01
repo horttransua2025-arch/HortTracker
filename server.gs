@@ -70,6 +70,11 @@ function doPost(e) {
         const i = users.findIndex(u => String(u[0]) === d.login);
         if (i < 0 || users[i] === me) return reply({ ok: false, error: 'Цей акаунт змінити не можна' });
         if (d.op === 'delete') sheet.deleteRow(i + 2);
+        else if (d.op === 'nick') {
+          const nick = String(d.nick || '').trim();
+          if (nick.length < 2 || nick.length > 30) return reply({ ok: false, error: 'Нік від 2 до 30 символів' });
+          sheet.getRange(i + 2, 3).setValue(safe(nick));
+        }
         else sheet.getRange(i + 2, 4).setValue(d.op === 'admin' ? ADMIN : 'Водій');
         return reply({ ok: true });
       }
@@ -139,6 +144,21 @@ function doPost(e) {
           Number(t.km) || 0, Number(t.revenue) || 0, Number(t.damage) || 0, t.status, t.mode].map((v, i) => i === 1 || (i > 6 && i < 10) ? v : safe(v)));
       }
       return reply({ ok: true });
+    }
+
+    if (d.action === 'team') {
+      const admin = me[3] === ADMIN;
+      const km = u => rows.filter(r => r[2] === u[0] && r[10] === 'Доставлено').reduce((s, r) => s + Number(r[7]), 0);
+      const team = users.filter(u => u[0] && u[3] !== PENDING).sort((a, b) => km(b) - km(a)).map(u => ({
+        id: hash(String(u[0])), nick: u[2] || u[0], role: u[3], self: u === me, login: admin ? u[0] : ''
+      }));
+      return reply({ ok: true, admin: admin, team: team, pending: admin ? users.filter(u => u[3] === PENDING).map(u => ({ login: u[0], nick: u[2] })) : [] });
+    }
+    if (d.action === 'logbook') {
+      const u = users.find(x => hash(String(x[0])) === d.id);
+      const log = u ? rows.filter(r => r[2] === u[0]).slice(-50).reverse().map(r =>
+        [Utilities.formatDate(new Date(r[1]), 'Europe/Kyiv', 'dd.MM.yyyy'), r[3], r[4], r[5], r[6], r[7], r[10]]) : [];
+      return reply({ ok: true, log: log });
     }
 
     const list = users.filter(u => u[0] && u[3] !== PENDING).map(u => {
