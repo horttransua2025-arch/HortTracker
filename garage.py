@@ -137,32 +137,23 @@ def running(game):
     return GAMES[game][1].encode() in out.lower()
 
 
-def enable_text_saves(game):
+def set_save_format(game, value):
+    """g_save_format у config.cfg: 0 - звичайний (без підвисань на автозбереженні), 2 - текстовий."""
     path = os.path.join(documents(), GAMES[game][0], "config.cfg")
     text = read(path)
-    new, n = re.subn(r'uset g_save_format "\d+"', 'uset g_save_format "2"', text)
+    line = f'uset g_save_format "{value}"'
+    new, n = re.subn(r'uset g_save_format "\d+"', line, text)
     if not n:
-        new = text.rstrip() + '\r\nuset g_save_format "2"\r\n'
+        new = text.rstrip() + "\r\n" + line + "\r\n"
     shutil.copy(path, path + ".hort_backup")
     write(path, new)
-
-
-def auto_text_saves():
-    """Сам вмикає текстові збереження, коли гра закрита (запущена гра перезаписала б config.cfg)."""
-    for game, (title, _) in GAMES.items():
-        try:
-            text = read(os.path.join(documents(), title, "config.cfg"))
-            if 'uset g_save_format "2"' not in text and not running(game):
-                enable_text_saves(game)
-        except OSError:
-            pass  # гра не встановлена або ще не запускалась
 
 
 # ---------- розбір збереження ----------
 class Save:
     def __init__(self, text):
         if not text.startswith("SiiNunit"):
-            raise RuntimeError('Збереження зашифроване. Натисніть «Увімкнути текстові збереження», '
+            raise RuntimeError('Збереження зашифроване. Натисніть «Формат 2», '
                                'запустіть гру, збережіться ще раз і вийдіть.')
         self.text = text
         self.nl = "\r\n" if "\r\n" in text else "\n"
@@ -413,15 +404,15 @@ def build(page, api, run, button, explain, navy, card, blue):
         except (OSError, RuntimeError, ValueError) as e:
             note.config(text=str(e))
 
-    def text_saves():
+    def save_format(value):
         name = picked(game)
         if running(name):
             return messagebox.showwarning("Гараж", "Спочатку закрийте гру")
         try:
-            enable_text_saves(name)
+            set_save_format(name, value)
         except OSError:
             return messagebox.showerror("Гараж", "Не знайдено config.cfg. Запустіть гру хоча б раз.")
-        messagebox.showinfo("Гараж", "Увімкнено. Тепер зайдіть у гру, збережіться вручну і вийдіть.")
+        messagebox.showinfo("Гараж", f"Встановлено формат {value} для {name}. Тепер можна запускати гру.")
 
     def make_code():
         if not opened or not picked(truck):
@@ -486,8 +477,11 @@ def build(page, api, run, button, explain, navy, card, blue):
     bar.pack()
     admin_bar = tk.Frame(bar, bg=navy)
     admin_bar.pack(side="left")
-    button(bar, "Увімкнути текстові збереження", text_saves, False, "left")
     button(bar, "Оновити", on_game, False, "left")
+    formats = tk.Frame(page, bg=navy)
+    formats.pack()
+    button(formats, "Змінити на 0", lambda: save_format(0), False, "left")
+    button(formats, "Змінити на 2", lambda: save_format(2), False, "left")
     row = tk.Frame(page, bg=navy)
     row.pack()
     code = tk.Entry(row, width=14, justify="center", bg=card, fg="white", insertbackground="white",
@@ -497,12 +491,6 @@ def build(page, api, run, button, explain, navy, card, blue):
     note = text("", blue)
 
     picked_game = None
-
-    def watch():
-        auto_text_saves()
-        page.after(30000, watch)  # якщо гра була відкрита, спрацює після її закриття
-
-    watch()
 
     def game_changed(_=None):
         nonlocal picked_game
