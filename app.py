@@ -11,6 +11,7 @@ DATA = os.path.join(os.environ.get("APPDATA", SRC), "HortTracker")
 os.makedirs(DATA, exist_ok=True)
 CFG = os.path.join(DATA, "config.json")
 NAVY, CARD, BLUE = "#07142e", "#0f2350", "#2ea3f2"
+SIDE, LINE, MUTED = "#0a1c3c", "#1f6fb0", "#94a3b8"
 HEAD, BODY = "Russo One", "Exo 2"  # шрифти сайту
 FONTS = {"RussoOne.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/russoone/RussoOne-Regular.ttf",
          "Exo2.ttf": "https://raw.githubusercontent.com/NDISCOVER/Exo-2.0/master/fonts/ttf/Exo2-Regular.ttf"}
@@ -239,7 +240,7 @@ load_fonts()
 root = tk.Tk()
 root.title("Hort Trans Tracker")
 tray = []
-root.geometry("860x600")
+root.geometry(f"1152x{min(760, root.winfo_screenheight() - 80)}")
 root.configure(bg=NAVY)
 style = ttk.Style()
 style.theme_use("clam")
@@ -250,7 +251,7 @@ style.configure("TNotebook", background=NAVY, borderwidth=0)
 style.configure("TNotebook.Tab", background=CARD, foreground="white", padding=(18, 9), font=(HEAD, 10))
 style.map("TNotebook.Tab", background=[("selected", BLUE)])
 style.map("Treeview", background=[("selected", BLUE)])
-root.geometry("900x720")
+root.minsize(1000, 640)
 style.configure("Treeview", background=CARD, fieldbackground=CARD, foreground="white", rowheight=26)
 style.configure("Treeview.Heading", background=BLUE, foreground="white")
 results = queue.Queue()
@@ -277,9 +278,9 @@ def label(parent, text="", size=11, color="white"):
 def field(parent, title, value="", show=""):
     label(parent, title)
     e = tk.Entry(parent, width=52, show=show, bg=CARD, fg="white", insertbackground="white", relief="flat",
-                 font=(BODY, 11), highlightthickness=1, highlightbackground="#1f6fb0", highlightcolor=BLUE)
+                 font=(BODY, 11), highlightthickness=1, highlightbackground=LINE, highlightcolor=BLUE)
     e.insert(0, value)
-    e.pack(ipady=6)
+    e.pack(ipady=4)
     menu = tk.Menu(e, tearoff=0)
     for name, event in (("Вставити", "<<Paste>>"), ("Копіювати", "<<Copy>>"), ("Вирізати", "<<Cut>>")):
         menu.add_command(label=name, command=lambda ev=event: e.event_generate(ev))
@@ -299,7 +300,7 @@ def field(parent, title, value="", show=""):
 def button(parent, text, command, primary=True, side=None):
     """Кнопка як на сайті: заокруглена, заповнена або з рамкою."""
     font = tkfont.Font(family=HEAD, size=10)
-    w, h, r = font.measure(text.upper()) + 44, 38, 6
+    w, h, r = font.measure(text.upper()) + 36, 32, 6
     c = tk.Canvas(parent, width=w, height=h, bg=parent["bg"], highlightthickness=0, cursor="hand2")
     pts = [r, 1, r, 1, w-r, 1, w-r, 1, w-1, 1, w-1, r, w-1, r, w-1, h-r, w-1, h-r, w-1, h-1, w-r, h-1,
            w-r, h-1, r, h-1, r, h-1, 1, h-1, 1, h-r, 1, h-r, 1, r, 1, r, 1, 1]
@@ -323,7 +324,8 @@ def button(parent, text, command, primary=True, side=None):
     c.bind("<Enter>", lambda _: paint(True))
     c.bind("<Leave>", lambda _: paint())
     c.bind("<Button-1>", lambda _: command())
-    c.pack(pady=8, padx=6, side=side or "top")
+    c.pack(pady=4, padx=4, side=side or "top")
+    return c
 
 
 def read_sheet(gid):
@@ -332,9 +334,9 @@ def read_sheet(gid):
 
 
 def text_page(page, gid, render):
-    box = tk.Text(page, bg=CARD, fg="white", wrap="word", relief="flat", padx=18, pady=12, font=(BODY, 11))
-    box.pack(fill="both", expand=True, padx=12, pady=8)
-    box.tag_config("title", font=(HEAD, 14), foreground=BLUE)
+    box = tk.Text(page, bg=CARD, fg="white", wrap="word", relief="flat", padx=18, pady=12, font=(BODY, 11),
+                  height=5, highlightthickness=0)
+    box.tag_config("title", font=(HEAD, 13), foreground=BLUE)
 
     def fill(rows, err):
         box.config(state="normal")
@@ -348,30 +350,33 @@ def text_page(page, gid, render):
             box.insert("end", explain(err))
         box.config(state="disabled")
 
-    button(page, "Оновити", lambda: run(lambda: read_sheet(gid), fill), False)
+    button(page, "⟳ Оновити", lambda: run(lambda: read_sheet(gid), fill), False)
+    box.pack(fill="both", expand=True, padx=12, pady=8)
     run(lambda: read_sheet(gid), fill)
 
 
 def table(parent, cols):
-    t = ttk.Treeview(parent, columns=cols, show="headings")
+    t = ttk.Treeview(parent, columns=cols, show="headings", height=4)
     for c in cols:
         t.heading(c, text=c)
-        t.column(c, width=110)
+        t.column(c, width=110, anchor="center")
     t.pack(fill="both", expand=True, padx=8, pady=8)
     return t
 
 
 def auth_screen(register=False):
-    box = tk.Frame(root, bg=NAVY)
+    screen = tk.Frame(root, bg=NAVY)
+    screen.pack(fill="both", expand=True)
+    box = tk.Frame(screen, bg=NAVY)
     box.pack(expand=True)
     tk.Label(box, image=logo, bg=NAVY).pack()
-    label(box, "РЕЄСТРАЦІЯ" if register else "ВХІД", 20, BLUE)
+    label(box, "Реєстрація" if register else "Вхід", 18, BLUE)
     login = field(box, "Логін (латиницею)", cfg.get("login", ""))
     nick = field(box, "Нік у TruckersMP") if register else None
     password = field(box, "Пароль (щонайменше 6 символів)" if register else "Пароль", show="•")
 
     def switch(to_register):
-        box.destroy()
+        screen.destroy()
         auth_screen(to_register)
 
     def done(res, err):
@@ -382,7 +387,7 @@ def auth_screen(register=False):
             return switch(False)
         cfg.update(token=res["token"], nick=res["nick"])
         save()
-        box.destroy()
+        screen.destroy()
         main_screen()
 
     def go():
@@ -400,9 +405,9 @@ def auth_screen(register=False):
            lambda: switch(not register))
 
 
-def stripes():
+def stripes(parent):
     """Діагональні смуги внизу вікна, як на сайті."""
-    c = tk.Canvas(root, height=34, bg=NAVY, highlightthickness=0)
+    c = tk.Canvas(parent, height=34, bg=NAVY, highlightthickness=0)
     c.pack(side="bottom", fill="x")
 
     def draw(event):
@@ -415,100 +420,274 @@ def stripes():
     return c
 
 
+def draw_icon(c, kind, x, y):
+    """Білі значки меню, намальовані лініями (не залежать від шрифтів)."""
+    def box(a, b, d, e, fill="white"):
+        c.create_rectangle(x + a, y + b, x + d, y + e, fill=fill, outline="")
+
+    def line(*p, w=2):
+        c.create_line(*[v + (x if i % 2 == 0 else y) for i, v in enumerate(p)], fill="white", width=w)
+
+    if kind == "menu":
+        for dy in (-5, 0, 5):
+            line(-7, dy, 7, dy)
+    elif kind == "log":
+        box(-6, -8, 6, 8)
+        for dy in (-4, 0, 4):
+            box(-3, dy - 1, 3, dy + 1, SIDE)
+    elif kind == "company":
+        box(-6, -8, 6, 8)
+        for dx in (-3, 2):
+            for dy in (-5, -1):
+                box(dx - 1, dy, dx + 2, dy + 2, SIDE)
+        box(-2, 3, 2, 8, SIDE)
+    elif kind == "dispatch":
+        c.create_rectangle(x - 8, y - 6, x + 8, y + 3, outline="white", width=2)
+        for dx in (-3, 0, 3):
+            line(dx, -3, dx, 1, w=1)
+        c.create_oval(x + 1, y + 3, x + 6, y + 8, fill="white", outline="")
+    elif kind == "settings":
+        for dx, dy, r in ((-3, -2, 5), (5, 5, 3)):
+            c.create_oval(x + dx - r, y + dy - r, x + dx + r, y + dy + r, outline="white", width=3, dash=())
+    elif kind == "about":
+        box(-2, -8, 2, -4)
+        box(-2, -1, 2, 8)
+    elif kind == "close":
+        c.create_arc(x - 7, y - 6, x + 7, y + 8, start=120, extent=300, style="arc", outline="white", width=2)
+        line(0, -8, 0, 0)
+
+
+class Sidebar(tk.Frame):
+    """Бічне меню, що згортається, як у TrucksBook."""
+    def __init__(self, parent, items, on_pick, on_close):
+        super().__init__(parent, bg=SIDE)
+        self.pack_propagate(False)
+        self.open, self.active, self.rows = cfg.get("menu_open", True), None, {}
+        self.head = self.row("menu", "menu", "НАВІГАЦІЯ", self.toggle, 34)
+        for key, text in items:
+            self.row(key, key, text, lambda k=key: on_pick(k))
+        self.row("close", "close", "Закрити", on_close, side="bottom")
+        self.paint()
+
+    def row(self, key, icon, text, command, height=50, side="top"):
+        c = tk.Canvas(self, height=height, bg=SIDE, highlightthickness=0, cursor="hand2")
+        c.pack(side=side, fill="x")
+        c.bind("<Button-1>", lambda _: command())
+        c.bind("<Enter>", lambda _: c.config(bg=CARD))
+        c.bind("<Leave>", lambda _: c.config(bg=CARD if key == self.active else SIDE))
+        self.rows[key] = (c, icon, text, height)
+        return c
+
+    def paint(self):
+        self.config(width=184 if self.open else 40)
+        for key, (c, icon, text, h) in self.rows.items():
+            c.delete("all")
+            c.config(bg=CARD if key == self.active else SIDE)
+            draw_icon(c, icon, 20, h // 2)
+            if self.open:
+                c.create_text(44, h // 2, anchor="w", text=text, font=(HEAD, 10 if key != "menu" else 8),
+                              fill=MUTED if key == "menu" else BLUE if key == self.active else "white")
+            if key == self.active:
+                c.create_rectangle(0, 0, 3, h, fill=BLUE, outline="")
+
+    def toggle(self):
+        self.open = not self.open
+        cfg["menu_open"] = self.open
+        save()
+        self.paint()
+
+    def select(self, key):
+        self.active = key
+        self.paint()
+
+
+class Tabs(tk.Frame):
+    """Рядок вкладок-кнопок і сторінки під ним."""
+    def __init__(self, parent):
+        super().__init__(parent, bg=NAVY)
+        self.bar = tk.Frame(self, bg=NAVY)
+        self.bar.pack(fill="x")
+        self.strip = tk.Frame(self.bar, bg=NAVY)
+        self.strip.pack(side="left", padx=8, pady=(8, 4))
+        tk.Frame(self, bg=LINE, height=1).pack(fill="x")
+        self.pages, self.buttons, self.current = {}, {}, None
+
+    def add(self, name):
+        page = tk.Frame(self, bg=NAVY)
+        b = tk.Label(self.strip, text=name, bg=NAVY, font=(HEAD, 10), padx=12, pady=4, cursor="hand2")
+        b.pack(side="left")
+        b.bind("<Button-1>", lambda _: self.show(name))
+        self.pages[name], self.buttons[name] = page, b
+        self.show(self.current or name)
+        return page
+
+    def show(self, name):
+        if name != self.current:
+            if self.current:
+                self.pages[self.current].pack_forget()
+            self.pages[name].pack(fill="both", expand=True)
+            self.current = name
+        for n, b in self.buttons.items():
+            b.config(fg=BLUE if n == name else MUTED, font=(HEAD, 10, "underline" if n == name else "normal"))
+
+
+GAME_LINKS = (("EURO TRUCK 2", "steam://rungameid/227300"), ("AMERICAN TRUCK", "steam://rungameid/270880"),
+              ("TruckersMP", "https://truckersmp.com/"))
+
+
+def topbar(parent, logout):
+    """Запуск ігор, стан гри та меню водія."""
+    top = tk.Frame(parent, bg=NAVY, height=72)
+    top.pack(side="top", fill="x")
+    top.pack_propagate(False)
+    left = tk.Frame(top, bg=NAVY)
+    left.pack(side="left", padx=8, pady=6, anchor="n")
+    games = tk.Frame(left, bg=NAVY)
+    games.pack(anchor="w")
+    for name, url in GAME_LINKS:
+        b = tk.Label(games, text=name, bg=SIDE, fg=BLUE, font=(HEAD, 9), padx=14,
+                     pady=7, cursor="hand2", highlightthickness=1, highlightbackground=LINE)
+        b.pack(side="left", padx=(0, 10))
+        b.bind("<Button-1>", lambda _, u=url: webbrowser.open(u))
+    status = tk.Label(left, text="Гра не запущена", bg=NAVY, fg=MUTED, font=(BODY, 10))
+    status.pack(anchor="w", pady=(3, 0))
+
+    user = tk.Frame(top, bg=CARD, cursor="hand2")
+    user.pack(side="right", padx=6, pady=9, fill="y")
+    face = tk.Canvas(user, width=50, height=50, bg=CARD, highlightthickness=0)
+    face.create_oval(16, 7, 34, 29, fill=BLUE, outline="")
+    face.create_arc(7, 28, 43, 66, start=0, extent=180, fill=BLUE, outline="")
+    face.pack(side="left")
+    nick = tk.Label(user, text=cfg["nick"], bg=CARD, fg="white", font=(HEAD, 11), width=18)
+    nick.pack(side="left", fill="y")
+    arrow = tk.Label(user, text="▼", bg=CARD, fg=BLUE, font=(BODY, 9), padx=8)
+    arrow.pack(side="left")
+    menu = tk.Menu(root, tearoff=0, bg=CARD, fg="white", activebackground=BLUE)
+    for text, url in (("Наш сайт", SITE_URL), ("Статистика", SITE_URL + "tracker"), ("Галерея", SITE_URL + "gallery")):
+        menu.add_command(label=text, command=lambda u=url: webbrowser.open(u))
+    menu.add_separator()
+    menu.add_command(label="Вийти з акаунта", command=logout)
+    for w in (user, face, nick, arrow):
+        w.bind("<Button-1>", lambda e: menu.tk_popup(e.x_root, e.y_root))
+    return status
+
+
 def main_screen():
+    icon = None
+
+    def logout():
+        cfg.pop("token", None)
+        save()
+        if icon:
+            icon.stop()
+        root.destroy()
+
+    def close():
+        root.withdraw() if icon else root.destroy()
+
+    def show(key):
+        for k, view in views.items():
+            if k != key:
+                view.pack_forget()
+        views[key].pack(fill="both", expand=True)
+        side.select(key)
+
     try:
         banner = tk.PhotoImage(file=os.path.join(SRC, "header.png"))
-        head = tk.Label(root, image=banner, bg=NAVY, bd=0)
+    except tk.TclError:
+        banner = None
+    side = Sidebar(root, (("log", "Бортовий журнал"), ("company", "Компанія"), ("dispatch", "Диспетчер"),
+                          ("settings", "Налаштування"), ("about", "Про програму")), show, close)
+    side.pack(side="left", fill="y")
+    body = tk.Frame(root, bg=NAVY)
+    body.pack(side="left", fill="both", expand=True)
+    game_status = topbar(body, logout)
+    stripes(body)
+    if banner:  # фірмова шапка, обрізається по ширині вікна
+        head = tk.Canvas(body, height=banner.height(), bg=NAVY, highlightthickness=0)
         head.image = banner
         head.pack(fill="x")
-    except tk.TclError:
-        pass
-    stripes()
-    book = ttk.Notebook(root)
-    book.pack(fill="both", expand=True)
-    pages = {}
-    for name in ("Рейс", "Історія", "Рейтинг", "Досягнення", "Гараж", "Події", "Новини", "Правила", "Налаштування"):
-        pages[name] = tk.Frame(book, bg=NAVY)
-        book.add(pages[name], text=name)
+        picture = head.create_image(0, 0, image=banner, anchor="n")
+        head.bind("<Configure>", lambda e: head.coords(picture, e.width // 2, 0))
+    panel = tk.Frame(body, bg=NAVY, highlightthickness=1, highlightbackground=LINE)
+    panel.pack(fill="both", expand=True, padx=6, pady=(6, 0))
 
-    style.layout("Site.TNotebook.Tab", [])
-    book.configure(style="Site.TNotebook")
-    links_bar = {}
+    company, dispatch = Tabs(panel), Tabs(panel)
+    views = {"log": tk.Frame(panel, bg=NAVY), "company": company, "dispatch": dispatch,
+             "settings": tk.Frame(panel, bg=NAVY), "about": tk.Frame(panel, bg=NAVY)}
+    pages = {"Історія": views["log"], "Налаштування": views["settings"]}
+    for name in ("Поточний рейс", "Гараж"):
+        pages[name] = dispatch.add(name)
+    for name in ("Рейтинг", "Досягнення", "Події", "Новини", "Правила"):
+        pages[name] = company.add(name)
+    show("log")
 
-    def show(name):
-        book.select(pages[name])
-        for n, (text, line) in links_bar.items():
-            text.config(fg=BLUE if n == name else "#94a3b8")
-            line.config(bg=BLUE if n == name else NAVY)
-
-    def nav_link(name):
-        item = tk.Frame(nav, bg=NAVY)
-        item.pack(side="left", padx=6)
-        text = tk.Label(item, text=name, bg=NAVY, fg="#94a3b8", font=(HEAD, 10), cursor="hand2")
-        text.pack()
-        line = tk.Frame(item, bg=NAVY, height=2)
-        line.pack(fill="x")
-        text.bind("<Button-1>", lambda _: show(name))
-        links_bar[name] = (text, line)
-
-    nav = tk.Frame(root, bg=NAVY)
-    nav.pack(before=book, pady=8)
-    for name in pages:
-        nav_link(name)
-    show("Рейс")
-
-    label(pages["Рейс"], cfg["nick"], 18, BLUE)
-    state = label(pages["Рейс"], "Очікую гру…", 14)
-    info = label(pages["Рейс"], "", 13)
-    road = tk.Canvas(pages["Рейс"], height=24, width=808, bg=NAVY, highlightthickness=0)
+    # поточний рейс: таблиця доставок
+    trip = pages["Поточний рейс"]
+    cols = tk.Frame(trip, bg=NAVY)
+    cols.pack(fill="x")
+    values = []
+    for i, title in enumerate(("Гра", "Вантаж", "Звідки", "Куди")):
+        cols.columnconfigure(i, weight=1 if i == 0 else 3, uniform="trip")
+        tk.Label(cols, text=title, bg=CARD, fg="white", font=(HEAD, 10), pady=6).grid(row=0, column=i, sticky="ew")
+        cell = tk.Label(cols, text="", bg=NAVY, fg="white", font=(BODY, 11), pady=6)
+        cell.grid(row=1, column=i, sticky="ew")
+        values.append(cell)
+    info = label(trip, "Немає доступних записів.", 11, MUTED)
+    road = tk.Canvas(trip, height=22, width=808, bg=NAVY, highlightthickness=0)
     road.pack()
-    cards = tk.Frame(pages["Рейс"], bg=NAVY)
-    cards.pack(pady=12)
+    cards = tk.Frame(trip, bg=NAVY)
+    cards.pack(side="bottom", pady=16)
     stats = {}
     for name in ("Доставок", "Кілометрів", "Звання", "Місце"):
-        card = tk.Frame(cards, bg=CARD, highlightbackground=BLUE, highlightthickness=1, width=190, height=90)
+        card = tk.Frame(cards, bg=CARD, highlightbackground=BLUE, highlightthickness=1, width=180, height=80)
         card.pack(side="left", padx=8)
         card.pack_propagate(False)
-        stats[name] = label(card, "—", 18, BLUE)
+        stats[name] = label(card, "—", 16, BLUE)
         label(card, name, 10)
-    bar = tk.Frame(pages["Рейс"], bg=NAVY)
-    bar.pack(pady=8)
-    button(bar, "Наш сайт", lambda: webbrowser.open(SITE_URL), side="left")
-    button(bar, "Статистика", lambda: webbrowser.open(SITE_URL + "tracker"), False, "left")
-    button(bar, "Галерея", lambda: webbrowser.open(SITE_URL + "gallery"), False, "left")
+
     text_page(pages["Новини"], "597157848", lambda r: (f"{r[1]}  ·  {r[0]}", r[2]))
     text_page(pages["Правила"], "1069877017", lambda r: (f"{r[0]}. {r[1]}", r[2]))
 
     allow_codes = garage.build(pages["Гараж"], api, run, button, explain, NAVY, CARD, BLUE)
 
+    # бортовий журнал
     scroll = ttk.Scrollbar(pages["Історія"], orient="vertical")
     scroll.pack(side="right", fill="y")
     hist = tk.Canvas(pages["Історія"], bg=NAVY, highlightthickness=0, yscrollcommand=scroll.set)
-    hist.pack(fill="both", expand=True, padx=8, pady=8)
+    hist.pack(fill="both", expand=True)
     scroll.config(command=hist.yview)
-    hist.bind_all("<MouseWheel>", lambda e: book.index("current") == 1 and hist.yview_scroll(-e.delta // 120, "units"))
+    hist.bind_all("<MouseWheel>", lambda e: hist.winfo_ismapped() and hist.yview()[1] - hist.yview()[0] < 1
+                  and hist.yview_scroll(-e.delta // 120, "units"))
 
-    def show_history():
+    def show_history(_=None):
         hist.delete("all")
-        y = 4
+        w, h = max(hist.winfo_width(), 400), max(hist.winfo_height(), 200)
+        if not cfg["history"]:
+            hist.create_text(w // 2, h // 2, text="Немає доступних записів.", fill=MUTED, font=(BODY, 12))
+            hist.config(scrollregion=(0, 0, w, h))
+            return
+        y = 8
         for t in reversed(cfg["history"]):
             ok = t["status"] == "Доставлено"
             color = "#2ecc71" if ok else "#d9534f"
             money = "$" if t["game"] == "ATS" else "€"
-            hist.create_rectangle(2, y, 850, y + 104, fill=CARD, outline="#1f6fb0")
-            hist.create_text(16, y + 10, anchor="nw", fill="white", font=(HEAD, 11),
-                             text=f"🚚 {t['source']} → {t['destination']}")
-            hist.create_text(16, y + 36, anchor="nw", fill="#94a3b8", font=(BODY, 10), width=650,
-                             text=f"📦 {t['cargo']}   👤 {cfg['nick']}\n{t['game']} · {t.get('mode', '')} · {t['revenue']} {money}")
-            hist.create_rectangle(722, y + 12, 836, y + 40, fill=color, outline="")
-            hist.create_text(779, y + 26, fill="white", font=(HEAD, 9), text=t["status"])
-            progress_bar(hist, 16, y + 76, 820, t["km"], t.get("planned") or t["km"], color)
-            y += 112
-        hist.config(scrollregion=(0, 0, 854, y))
+            hist.create_rectangle(8, y, w - 8, y + 96, fill=CARD, outline=LINE)
+            hist.create_text(20, y + 8, anchor="nw", fill="white", font=(HEAD, 11),
+                             text=f"{t['source']} → {t['destination']}")
+            hist.create_text(20, y + 32, anchor="nw", fill=MUTED, font=(BODY, 10),
+                             text=f"{t['cargo']}  ·  {t['game']}  ·  {t.get('mode', '')}  ·  {t['revenue']} {money}")
+            hist.create_rectangle(w - 132, y + 10, w - 20, y + 36, fill=color, outline="")
+            hist.create_text(w - 76, y + 23, fill="white", font=(HEAD, 9), text=t["status"])
+            progress_bar(hist, 20, y + 64, w - 40, t["km"], t.get("planned") or t["km"], color)
+            y += 104
+        hist.config(scrollregion=(0, 0, w, max(y, h)))
+
+    hist.bind("<Configure>", show_history)
 
     drivers = table(pages["Рейтинг"], ("Місце", "Нік", "Звання", "Доставок", "Км", "Реальна", "Гонка", "WoT"))
     for c in drivers["columns"]:
-        drivers.column(c, width=100)
+        drivers.column(c, width=90)
     my_rank = label(pages["Досягнення"], "Завантаження…", 16, BLUE)
     awards = table(pages["Досягнення"], ("Досягнення", "Прогрес", "Стан"))
 
@@ -541,7 +720,7 @@ def main_screen():
     def reload_drivers():
         run(lambda: api("drivers"), got_drivers)
 
-    button(pages["Рейтинг"], "Оновити", reload_drivers)
+    button(pages["Рейтинг"], "⟳ Оновити", reload_drivers, False).pack_configure(before=drivers)
     reload_drivers()
 
     events = table(pages["Події"], ("Дата", "Назва", "Старт", "Звідки", "Куди", "Сервер"))
@@ -560,11 +739,10 @@ def main_screen():
             webbrowser.open(url)
 
     events.bind("<Double-1>", open_event)
-    label(pages["Події"], "Подвійне натискання відкриває подію", 9, BLUE)
-    button(pages["Події"], "Оновити", lambda: run(load_events, got_events))
+    label(pages["Події"], "Подвійне натискання відкриває подію", 9, BLUE).pack_configure(before=events)
+    button(pages["Події"], "⟳ Оновити", lambda: run(load_events, got_events), False).pack_configure(before=events)
     run(load_events, got_events)
 
-    icon = None
     try:
         import pystray
         from PIL import Image
@@ -585,9 +763,6 @@ def main_screen():
     except ImportError:
         pass
 
-    label(pages["Налаштування"], f"Версія {VERSION}", 9)
-    button(pages["Налаштування"], "Перевірити оновлення", check_now)
-
     hook = field(pages["Налаштування"], "Discord вебхук", cfg.get("webhook", ""), show="•")
 
     def save_hook():
@@ -605,15 +780,16 @@ def main_screen():
     button(pages["Налаштування"], "Зберегти вебхук", save_hook)
     button(pages["Налаштування"], "Встановити плагін", lambda: messagebox.showinfo("Плагін", install_plugin()))
 
-    def logout():
-        cfg.pop("token", None)
-        save()
-        if icon:
-            icon.stop()
-        root.destroy()
-
-    button(pages["Налаштування"], "Вийти з акаунта", logout)
+    button(pages["Налаштування"], "Вийти з акаунта", logout, False)
     label(pages["Налаштування"], install_plugin(), 10, BLUE)
+
+    about = views["about"]
+    tk.Label(about, image=logo, bg=NAVY).pack(pady=(30, 4))
+    label(about, "Hort Trans Tracker", 18)
+    label(about, "Hort Trans Logistics Company", 11, MUTED)
+    label(about, f"Версія {VERSION}", 10, MUTED)
+    button(about, "Перевірити оновлення", check_now)
+    button(about, "Наш сайт", lambda: webbrowser.open(SITE_URL), False)
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -653,9 +829,11 @@ def main_screen():
                     if d["destination"] and job != cfg.get("job"):
                         cfg.update(job=job, driven=0, odo=d["odometer"])
                         save()
-                    state.config(text=f"{d['game']} · {'пауза' if d['paused'] else 'в дорозі'} · {abs(d['speed']):.0f} км/год")
                     mode = trip_mode(d["game"], d["market"], cfg.get("peak", 0))
-                    info.config(text=f"{mode}\n{d['source']} → {d['destination']}\n{d['cargo']}" if d["destination"] else "Без вантажу")
+                    info.config(text=f"Режим: {mode}" if d["destination"] else "Без вантажу")
+                    row = (d["game"], d["cargo"], d["source"], d["destination"]) if d["destination"] else ("",) * 4
+                    for cell, value in zip(values, row):
+                        cell.config(text=value)
                     road.delete("all")
                     if d["destination"]:
                         step = d["odometer"] - cfg.get("odo", d["odometer"])
@@ -670,6 +848,9 @@ def main_screen():
                 driven = cfg.pop("driven", 0)
                 cfg.pop("job", None)
                 road.delete("all")
+                info.config(text="Немає доступних записів.")
+                for cell in values:
+                    cell.config(text="")
                 d.update(km=round(d["km"] or driven), revenue=round(d["revenue"]),
                          mode=trip_mode(d["game"], d["market"], cfg.pop("peak", 0)))
                 cfg["history"] = (cfg["history"] + [d])[-200:]
@@ -682,6 +863,11 @@ def main_screen():
                     run(lambda u=url, c=card: post(u, c))
         except (BlockingIOError, ValueError, KeyError):
             pass
+        d = live["data"]
+        if d and time.time() - live["time"] < 10:
+            game_status.config(text=f"{d['game']} · {'пауза' if d['paused'] else 'в дорозі'} · {abs(d['speed']):.0f} км/год")
+        else:
+            game_status.config(text="Гра не запущена")
         root.after(500, poll)
 
     status = label(pages["Налаштування"], discord["status"], 10, BLUE)
@@ -692,10 +878,7 @@ def main_screen():
 
     refresh_status()
     def codes_tab():
-        page = tk.Frame(book, bg=NAVY)
-        book.add(page, text="Коди")
-        pages["Коди"] = page
-        nav_link("Коди")
+        page = pages["Коди"] = dispatch.add("Коди")
         codes = table(page, ("Код", "Дата", "Гра", "Вантажівка", "Причіп", "Автор", "Використали"))
         for col, width in zip(codes["columns"], (90, 85, 45, 170, 150, 90, 200)):
             codes.column(col, width=width)
@@ -717,8 +900,8 @@ def main_screen():
             run(lambda: api("codes"), fill)
 
         codes.bind("<Double-1>", copy)
-        label(page, "Подвійне натискання копіює код", 9, BLUE)
-        button(page, "Оновити", reload)
+        label(page, "Подвійне натискання копіює код", 9, BLUE).pack_configure(before=codes)
+        button(page, "⟳ Оновити", reload, False).pack_configure(before=codes)
         reload()
 
     codes_tab()
@@ -726,10 +909,7 @@ def main_screen():
     def admin_tab(res, err):
         if err:  # не адміністратор або немає зв’язку
             return
-        page = tk.Frame(book, bg=NAVY)
-        book.add(page, text="Адмін")
-        pages["Адмін"] = page
-        nav_link("Адмін")
+        page = pages["Адмін"] = company.add("Адмін")
         users = table(page, ("Логін", "Нік", "Посада"))
 
         def fill(res, err):
@@ -753,7 +933,7 @@ def main_screen():
                 lambda r, e: messagebox.showerror("Адмін", explain(e)) if e else reload())
 
         bar = tk.Frame(page, bg=NAVY)
-        bar.pack()
+        bar.pack(before=users)
         button(bar, "Підтвердити", lambda: change("driver"), side="left")
         button(bar, "Зробити адміном", lambda: change("admin"), False, "left")
         button(bar, "Видалити", lambda: change("delete"), False, "left")
